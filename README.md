@@ -52,8 +52,8 @@ export AGGREGATO_TOKEN=$(openssl rand -hex 32)   # keep this — it is your logi
 docker compose -f docker/compose.yml up -d
 ```
 
-That pulls the published backend and frontend `1.2.0` images (amd64 and arm64); pin them explicitly
-with `AGGREGATO_VERSION=1.2.0`, or set `AGGREGATO_VERSION` to a newer release when upgrading. To
+That pulls the published backend and frontend `1.2.1` images (amd64 and arm64); pin them explicitly
+with `AGGREGATO_VERSION=1.2.1`, or set `AGGREGATO_VERSION` to a newer release when upgrading. To
 upgrade, run:
 
 ```bash
