@@ -356,6 +356,11 @@ export function splitCreator(
   })
 }
 
+/** Tombstone one entry, and its record's opinions once none of its entries is left. */
+export function deleteEntry(id: number): Promise<void> {
+  return request<void>('DELETE', `/entries/${id}`)
+}
+
 export function undoMerge(id: number): Promise<{ undone: boolean }> {
   return request<{ undone: boolean }>('POST', `/merge-log/${id}/undo`)
 }

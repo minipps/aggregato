@@ -186,6 +186,20 @@ paths:
                       items: { type: array, items: { $ref: "#/components/schemas/Entry" } }
         "400": { $ref: "#/components/responses/Problem" }
 
+  /entries/{id}:
+    delete:
+      tags: [log]
+      summary: Delete one entry, and its record's opinions once no entry of that record remains
+      description: >
+        A tombstone, never a hard delete. Unlike a tombstone Aggregato infers or a provider
+        retracts, a resync or normalization replay that sees the record again does not revive it.
+        Deleting an already deleted entry succeeds again.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Entry deleted }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /opinions:
     get:
       tags: [log]

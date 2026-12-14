@@ -9,9 +9,9 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { mergeWork, toProblem, undoMerge, work } from '@/api/client'
+import { deleteEntry, mergeWork, toProblem, undoMerge, work } from '@/api/client'
 import { readonlyAccess } from '@/api/session'
-import type { Problem, Rating } from '@/api/types'
+import type { Entry, Problem, Rating } from '@/api/types'
 import { useRequest } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
 import EntryList from '@/components/EntryList.vue'
@@ -30,6 +30,8 @@ const notice = ref('')
 const undoId = ref<number | undefined>()
 const busy = ref(false)
 const mutationError = ref<Problem | undefined>()
+const entryError = ref<Problem | undefined>()
+const entryNotice = ref('')
 
 async function merge(loserIds: string[]): Promise<void> {
   if (busy.value || readonlyAccess.value !== false) return
@@ -59,6 +61,24 @@ async function undo(): Promise<void> {
     await detail.reload()
   } catch (caught) {
     mutationError.value = toProblem(caught)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function removeEntry(entry: Entry): Promise<void> {
+  if (busy.value || readonlyAccess.value !== false) return
+  const question = `Delete this ${entry.kind} from ${entry.provider_id}? Its rating and review go too `
+    + 'when it is the only entry of that record. A resync will not bring it back.'
+  if (!window.confirm(question)) return
+  busy.value = true
+  entryError.value = undefined
+  try {
+    await deleteEntry(entry.id)
+    entryNotice.value = 'Entry deleted.'
+    await detail.reload()
+  } catch (caught) {
+    entryError.value = toProblem(caught)
   } finally {
     busy.value = false
   }
@@ -145,8 +165,12 @@ function ratingText(rating: Rating | null | undefined): string {
           v-if="detail.data.value.entries?.length"
           :entries="detail.data.value.entries"
           :show-work="false"
+          :deletable="readonlyAccess === false"
+          @delete="removeEntry"
         />
         <EmptyState v-else title="No entries" detail="Nothing has been logged against this work." />
+        <ErrorState v-if="entryError" :problem="entryError" />
+        <p v-if="entryNotice" class="note" role="status">{{ entryNotice }}</p>
       </section>
 
       <!-- Opinions stay in one tile, split by hairlines: a card per provider would nest cards. -->

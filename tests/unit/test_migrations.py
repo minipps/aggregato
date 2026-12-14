@@ -365,7 +365,11 @@ def test_0015_preserves_every_work_related_row_during_the_rebuild(tmp_path: Path
             ("SELECT * FROM opinions ORDER BY id", "opinions"),
             ("SELECT * FROM resolution_queue ORDER BY id", "resolution_queue"),
         ):
-            assert conn.execute(statement).fetchall() == before[table]
+            # Later revisions append columns; the rows 0015 rebuilt must keep the ones they had.
+            after = conn.execute(statement).fetchall()
+            assert [row[: len(old)] for row, old in zip(after, before[table], strict=True)] == (
+                before[table]
+            )
         assert (
             conn.execute(
                 "SELECT id, work_id, creator_id, role, role_raw, credited_as, position, source, "
@@ -830,3 +834,45 @@ def test_0019_preserves_credits_and_backfills_active_manual_splits(tmp_path: Pat
             for row in conn.execute("PRAGMA foreign_key_list(work_credits)")
         )
         conn.execute("UPDATE work_credits SET manual_from_creator_id=? WHERE id=11", ("5" * 32,))
+
+
+def test_0021_keeps_entries_and_opinions_and_marks_none_operator_deleted(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0020")
+    work = "6" * 32
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO works (id, media_type, title, sort_title, metadata, created_at,"
+            " updated_at) VALUES (?, 'film', 'Film', 'film', '{}', '2026-01-01', '2026-01-01')",
+            (work,),
+        )
+        conn.execute(
+            "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+            " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (1, 'fixture',"
+            " 'item', ?, 'Film', '{}', 1, '2026-01-01', '2026-01-01')",
+            (work,),
+        )
+        conn.execute(
+            "INSERT INTO entries (id, work_id, provider_id, provider_item_id, native_id, kind,"
+            " logged_at, logged_precision, ingested_at, deleted_at) VALUES (1, ?, 'fixture', 1,"
+            " 'event', 'watch', '2026-01-02', 'day', '2026-01-03', '2026-01-04')",
+            (work,),
+        )
+        conn.execute(
+            "INSERT INTO opinions (id, work_id, provider_id, provider_item_id, is_liked,"
+            " updated_at) VALUES (1, ?, 'fixture', 1, 1, '2026-01-03')",
+            (work,),
+        )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        entry = conn.execute(
+            "SELECT native_id, deleted_at, deleted_by_operator FROM entries"
+        ).fetchall()
+        opinion = conn.execute("SELECT is_liked, deleted_by_operator FROM opinions").fetchall()
+    # An inferred tombstone stays a tombstone, and stays revivable: it was not the operator's.
+    assert entry == [("event", "2026-01-04", 0)]
+    assert opinion == [(1, 0)]

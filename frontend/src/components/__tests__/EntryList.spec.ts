@@ -55,3 +55,24 @@ describe('EntryList artwork', () => {
     expect(wrapper.find('img').attributes('alt')).toBe('')
   })
 })
+
+describe('EntryList deletion', () => {
+  it('offers no Delete button unless the parent allows it', () => {
+    const wrapper = mount(EntryList, { props: { entries: [entry()] }, global: { stubs } })
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('emits the entry, and offers nothing for one already deleted', async () => {
+    const live = entry()
+    const gone = { ...entry(), id: 2, deleted_at: '2026-03-15T00:00:00+00:00' } as Entry
+    const wrapper = mount(EntryList, {
+      props: { entries: [live, gone], deletable: true },
+      global: { stubs },
+    })
+    const buttons = wrapper.findAll('button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.attributes('aria-label')).toBe('Delete watch from letterboxd on 2026-03-14')
+    await buttons[0]!.trigger('click')
+    expect(wrapper.emitted('delete')).toEqual([[live]])
+  })
+})

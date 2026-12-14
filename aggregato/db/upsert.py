@@ -25,6 +25,7 @@ def upsert_stmt(
     constraint: str | None = None,
     index_where: ColumnElement[bool] | None = None,
     update_columns: Sequence[str] | None = None,
+    update_where: ColumnElement[bool] | None = None,
 ) -> Insert:
     """Build an "insert these rows, or update these columns on conflict" statement.
 
@@ -44,6 +45,8 @@ def upsert_stmt(
       ``update_columns`` — columns to overwrite from the incoming row on conflict. Omit or pass an
       empty sequence for ``ON CONFLICT DO NOTHING``, which the ingest writer needs for rows that
       must never be revised once stored.
+      ``update_where`` — a condition on the stored row; where it is false, the conflicting row is
+      left as it is rather than updated. Ignored for ``DO NOTHING``.
 
     Failure modes: ``ValueError`` if ``rows`` is empty, if the conflict target is absent, doubly
     specified or names nothing on ``table``, or if the dialect is neither SQLite nor Postgres. On a
@@ -71,6 +74,7 @@ def upsert_stmt(
             # ``excluded`` is the row that would have been inserted, so the update takes the
             # incoming values without naming them twice.
             set_={name: pg.excluded[name] for name in update_columns},
+            where=update_where,
         )
     if dialect == "sqlite":
         # SQLite has no ``ON CONFLICT ON CONSTRAINT``, so a named target is resolved to its column
@@ -83,6 +87,7 @@ def upsert_stmt(
             index_elements=target,
             index_where=index_where,
             set_={name: lite.excluded[name] for name in update_columns},
+            where=update_where,
         )
     raise ValueError(f"unsupported dialect {dialect!r}; expected sqlite or postgresql")
 

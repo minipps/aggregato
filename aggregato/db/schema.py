@@ -178,6 +178,9 @@ entries = Table(
     Column("ingested_at", TIMESTAMP, nullable=False),
     # Soft delete. Tombstoned rows are never hard-deleted.
     Column("deleted_at", TIMESTAMP),
+    # The operator deleted this fact. Unlike an inferred tombstone, a resync or replay that sees
+    # the record again must not revive it: the writer's upsert leaves such rows untouched.
+    Column("deleted_by_operator", Boolean, nullable=False, server_default=false()),
     check_constraint("kind", EntryKind),
     check_constraint("logged_precision", LoggedPrecision),
     # "40" of what? A progress value without its unit is unreadable, so the pairing is a database
@@ -256,6 +259,8 @@ opinions = Table(
     Column("authored_at", TIMESTAMP),
     Column("updated_at", TIMESTAMP, nullable=False),
     Column("deleted_at", TIMESTAMP),
+    # See ``entries.deleted_by_operator``.
+    Column("deleted_by_operator", Boolean, nullable=False, server_default=false()),
     # Per-sub-unit ratings arrive as distinct provider_items, so they do not collide here.
     UniqueConstraint(
         "provider_id", "provider_item_id", name="uq_opinions_provider_id_provider_item_id"
