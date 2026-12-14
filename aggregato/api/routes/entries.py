@@ -33,6 +33,7 @@ from aggregato.api.queries import (
     credit_filter,
     fetch_page,
     media_type_values,
+    not_a_cross_provider_echo,
     opinion_facts,
     review_matches,
     title_matches,
@@ -66,6 +67,7 @@ async def list_entries(
     has_review: bool | None = None,
     include_subunits: bool = False,
     include_deleted: bool = False,
+    include_duplicates: bool = False,
     q: str | None = None,
     sort: SortKey = "logged_at",
     order: SortOrder = "desc",
@@ -78,7 +80,8 @@ async def list_entries(
     ; repeated ``media_type``/``media_family``/``provider`` values are ORed within a
     parameter and ANDed across parameters. ``status=completed`` expands the same way over
     ``kind`` (``COMPLETED_KINDS``), and ANDs with ``kind`` if both are given. ``q`` searches
-    indexed work titles and review text.
+    indexed work titles and review text. One event logged by several providers is listed once
+    unless ``include_duplicates`` is set (``not_a_cross_provider_echo``).
 
     Failure modes: 400 problem+json for a cursor this API did not issue — never a silent restart;
     422 problem+json for a value outside a closed vocabulary; 401 without credentials.
@@ -100,6 +103,8 @@ async def list_entries(
         )
     if provider:
         conditions.append(entries.c.provider_id.in_(provider))
+    if not include_duplicates:
+        conditions.append(not_a_cross_provider_echo(provider))
     if kind is not None:
         conditions.append(entries.c.kind == str(kind))
     if status == "completed":
