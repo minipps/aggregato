@@ -14,7 +14,10 @@ import SyncProgress from '@/components/SyncProgress.vue'
 const available = useRequest(providers)
 const sync = useSyncStream()
 const providerId = ref('')
-const history = usePaged(() => providerRuns(providerId.value))
+// Nothing to page until a provider is chosen; asking anyway would request `/providers//runs`.
+const history = usePaged(() =>
+  providerId.value ? providerRuns(providerId.value) : { next: async () => ({ items: [], done: true }) },
+)
 const currentRun = computed(() =>
   sync.snapshot.value?.runs.find(
     (run) => run.provider_id === providerId.value && run.status === 'running',

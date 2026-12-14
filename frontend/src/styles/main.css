@@ -451,9 +451,10 @@ textarea {
     transform var(--fast) var(--ease);
 }
 
+/* Tall enough for a text input's own line box, so inputs and selects in one row line up. */
 input:not([type='checkbox'], [type='radio'], [type='file']),
 select {
-  min-height: 2.5rem;
+  min-height: 2.75rem;
 }
 
 input::placeholder,
