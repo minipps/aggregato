@@ -15,7 +15,7 @@ from sqlalchemy import ColumnElement, Integer, cast, func, select
 from sqlalchemy.sql.sqltypes import String
 from starlette.requests import Request
 
-from aggregato.api.queries import aggregate_filters
+from aggregato.api.queries import aggregate_filters, not_a_cross_provider_echo
 from aggregato.db.engine import transaction
 from aggregato.db.schema import creators, entries, work_credits, works
 from aggregato.domain.enums import MediaType, Role
@@ -60,13 +60,20 @@ class TopResults(BaseModel):
 
 
 def _entry_conditions(*, include_subunits: bool) -> list[ColumnElement[bool]]:
-    """Return the canonical active-entry predicate for every stats query."""
-    return aggregate_filters(
-        entries.c.subject_ref,
-        entries.c.deleted_at,
-        include_subunits=include_subunits,
-        include_deleted=False,
-    )
+    """Return the canonical active-entry predicate for every stats query.
+
+    One event logged by several providers counts once, credited to the provider that logged it
+    first, so ``by_provider`` still sums to the total.
+    """
+    return [
+        *aggregate_filters(
+            entries.c.subject_ref,
+            entries.c.deleted_at,
+            include_subunits=include_subunits,
+            include_deleted=False,
+        ),
+        not_a_cross_provider_echo(),
+    ]
 
 
 def _bucket(period: Period, dialect_name: str) -> ColumnElement[str]:

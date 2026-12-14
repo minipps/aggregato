@@ -166,6 +166,12 @@ paths:
         - { name: has_review, in: query, schema: { type: boolean } }
         - { name: include_subunits, in: query, schema: { type: boolean, default: false } }
         - { name: include_deleted, in: query, schema: { type: boolean, default: false } }
+        - name: include_duplicates
+          in: query
+          description: >-
+            One event (same work, kind, and logged_at) logged by several providers is listed once,
+            as the entry written first. Set to list every provider's copy.
+          schema: { type: boolean, default: false }
         - name: q
           in: query
           description: Full-text search over titles and review text; every matching id is considered before paging.
