@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, select, text, update
+from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -107,6 +107,40 @@ async def infer_deletes(
         .values(deleted_at=seen_since)
     )
     return result.rowcount
+
+
+async def operator_delete_entry(conn: AsyncConnection, entry_id: int, *, now: datetime) -> bool:
+    """Tombstone one entry because the operator deleted it, so that no resync revives it.
+
+    The use is a record the source has since dropped, or never should have reported: a feed only
+    shows its newest items, so Aggregato cannot tell a deletion there from age. When this was the
+    provider item's last live entry, that item's opinions go too: a rating without the log it was
+    attached to is not something the operator kept.
+
+    The row stays, as every tombstone does; ``deleted_by_operator`` is what makes the writer's
+    upserts leave it alone. Deleting an already deleted entry is a no-op that still succeeds.
+
+    Returns ``False`` when no entry has this id.
+    """
+    item_id = (
+        await conn.execute(
+            update(entries)
+            .where(entries.c.id == entry_id)
+            .values(deleted_at=func.coalesce(entries.c.deleted_at, now), deleted_by_operator=True)
+            .returning(entries.c.provider_item_id)
+        )
+    ).scalar_one_or_none()
+    if item_id is None:
+        return False
+    live_siblings = select(entries.c.id).where(
+        entries.c.provider_item_id == item_id, entries.c.deleted_at.is_(None)
+    )
+    await conn.execute(
+        update(opinions)
+        .where(opinions.c.provider_item_id == item_id, ~live_siblings.exists())
+        .values(deleted_at=func.coalesce(opinions.c.deleted_at, now), deleted_by_operator=True)
+    )
+    return True
 
 
 async def write_batches(
@@ -612,6 +646,7 @@ async def _upsert_entry(
                     "metadata",
                     "deleted_at",
                 ],
+                update_where=entries.c.deleted_by_operator.is_(False),
             )
         )
         return True
@@ -634,6 +669,7 @@ async def _upsert_entry(
                 "deleted_at",
                 "ingested_at",
             ],
+            update_where=entries.c.deleted_by_operator.is_(False),
         )
     )
     return True
@@ -695,6 +731,7 @@ async def _upsert_opinion(
                 "updated_at",
                 "deleted_at",
             ],
+            update_where=opinions.c.deleted_by_operator.is_(False),
         )
     )
 

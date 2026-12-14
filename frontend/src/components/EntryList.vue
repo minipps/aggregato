@@ -3,14 +3,17 @@
  * One log entry per row: what, when, from where. Used by the log feed, the dashboard, and the work
  * detail view, so each surface uses the same row layout.
  *
- * Logged dates use `LoggedAt` for consistent precision handling.
+ * Logged dates use `LoggedAt` for consistent precision handling. With `deletable`, each live row
+ * offers a Delete button that emits the entry; the parent owns confirmation and the request.
  */
 import type { Entry, SubjectRef } from '@/api/types'
 import LoggedAt from '@/components/LoggedAt.vue'
 
-const props = withDefaults(defineProps<{ entries: Entry[]; showWork?: boolean }>(), {
-  showWork: true,
-})
+const props = withDefaults(
+  defineProps<{ entries: Entry[]; showWork?: boolean; deletable?: boolean }>(),
+  { showWork: true, deletable: false },
+)
+const emit = defineEmits<{ delete: [entry: Entry] }>()
 
 /** "S2E4", "track 7" — integers only, in the order the contract lists them. */
 function subject(ref: SubjectRef | null | undefined): string {
@@ -68,6 +71,15 @@ function subject(ref: SubjectRef | null | undefined): string {
           </template>
         </p>
       </div>
+      <button
+        v-if="props.deletable && !entry.deleted_at"
+        type="button"
+        class="entry__delete"
+        :aria-label="`Delete ${entry.kind} from ${entry.provider_id} on ${entry.logged_at.slice(0, 10)}`"
+        @click="emit('delete', entry)"
+      >
+        Delete
+      </button>
     </li>
   </ul>
 </template>
@@ -127,6 +139,11 @@ function subject(ref: SubjectRef | null | undefined): string {
   object-fit: cover;
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
+}
+
+.entry__delete {
+  flex: none;
+  margin-left: auto;
 }
 
 .entry__title {

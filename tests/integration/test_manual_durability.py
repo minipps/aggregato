@@ -9,25 +9,37 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import Table, create_engine, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.api.routes.identity import _assert_undo_safe, _restore
 from aggregato.db.schema import (
     creator_external_ids,
     creators,
+    entries,
     merge_log,
     metadata,
+    opinions,
     provider_items,
     work_credits,
     works,
 )
 from aggregato.db.search import sync_create_search_index
-from aggregato.domain.enums import Confidence, CreatorKind, MediaFamily, MediaType, Role
+from aggregato.domain.enums import (
+    Confidence,
+    CreatorKind,
+    EntryKind,
+    LoggedPrecision,
+    MediaFamily,
+    MediaType,
+    Role,
+)
 from aggregato.domain.models import (
     NormalizedBatch,
     NormalizedCreatorId,
     NormalizedCredit,
+    NormalizedEntry,
+    NormalizedOpinion,
     NormalizedWork,
     RawRecord,
 )
@@ -35,7 +47,7 @@ from aggregato.ingest.merge import merge_creators
 from aggregato.ingest.resolve_creator import resolve_creators
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.titles import normalize_title
-from aggregato.ingest.writer import WriteContext, write_batches
+from aggregato.ingest.writer import WriteContext, operator_delete_entry, write_batches
 from tests.unit._sync_connection import SyncConnectionAdapter
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -252,3 +264,70 @@ async def test_creator_split_survives_resync_and_merge_undo(conn: SyncConnection
     assert len(credit_rows) == 2
     rows = {row.work_id: row for row in credit_rows}
     assert {row.creator_id for row in rows.values()} == {source_creator}
+
+
+def logged(native_id: str, *, entries: int = 1) -> tuple[RawRecord, NormalizedBatch]:
+    """One provider item carrying ``entries`` watches and a liked opinion."""
+    return (
+        RawRecord(native_id=native_id, payload={"id": native_id}),
+        NormalizedBatch(
+            work=NormalizedWork(media_type=MediaType.FILM, title="Out of Time"),
+            entries=[
+                NormalizedEntry(
+                    kind=EntryKind.WATCH,
+                    logged_at=NOW,
+                    logged_precision=LoggedPrecision.DAY,
+                    native_id=f"{native_id}-{index}",
+                )
+                for index in range(entries)
+            ],
+            opinions=[NormalizedOpinion(is_liked=True)],
+        ),
+    )
+
+
+async def _live(conn: SyncConnectionAdapter, table: Table) -> list[int]:
+    rows = await conn.execute(select(table.c.id).where(table.c.deleted_at.is_(None)))
+    return [row.id for row in rows]
+
+
+async def test_operator_deleted_entry_stays_deleted_through_resync_and_replay(
+    conn: SyncConnectionAdapter,
+) -> None:
+    async_conn = cast(AsyncConnection, conn)
+    context = WriteContext(provider_id="fixture", sync_run_id=1, schema_version=1, now=NOW)
+    await write_batches(async_conn, context, [logged("diary-1"), logged("diary-2")])
+    doomed = (
+        await conn.execute(select(entries.c.id).where(entries.c.native_id == "diary-1-0"))
+    ).scalar_one()
+
+    assert await operator_delete_entry(async_conn, doomed, now=NOW)
+    await write_batches(async_conn, context, [logged("diary-1"), logged("diary-2")])
+    await write_batches(
+        async_conn, context, [logged("diary-1"), logged("diary-2")], replace_existing=True
+    )
+
+    survivor = (
+        await conn.execute(select(entries.c.id).where(entries.c.native_id == "diary-2-0"))
+    ).scalar_one()
+    assert await _live(conn, entries) == [survivor]
+    # The opinion of the deleted item went with its only entry; the other item's is untouched.
+    assert len(await _live(conn, opinions)) == 1
+    assert await operator_delete_entry(async_conn, doomed, now=NOW), "a repeat delete succeeds"
+    assert not await operator_delete_entry(async_conn, 10_000, now=NOW)
+
+
+async def test_operator_delete_keeps_the_opinion_while_its_item_has_another_entry(
+    conn: SyncConnectionAdapter,
+) -> None:
+    async_conn = cast(AsyncConnection, conn)
+    context = WriteContext(provider_id="fixture", sync_run_id=1, schema_version=1, now=NOW)
+    await write_batches(async_conn, context, [logged("list-entry", entries=2)])
+    first = (
+        await conn.execute(select(entries.c.id).where(entries.c.native_id == "list-entry-0"))
+    ).scalar_one()
+
+    await operator_delete_entry(async_conn, first, now=NOW)
+
+    assert len(await _live(conn, entries)) == 1
+    assert len(await _live(conn, opinions)) == 1

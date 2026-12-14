@@ -1,4 +1,4 @@
-"""The ``GET /entries`` route for the primary log feed.
+"""The ``GET /entries`` route for the primary log feed, and the operator's ``DELETE``.
 
 The most heavily filtered read in the system, and the one whose defaults matter most:
 
@@ -19,10 +19,12 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from sqlalchemy import ColumnElement, func, or_, select
 from starlette.requests import Request
 
+from aggregato.api.clock import now as request_now
+from aggregato.api.errors import ProblemError
 from aggregato.api.pagination import SortKey, SortOrder, clamp_limit
 from aggregato.api.queries import (
     WorkAggregate,
@@ -41,6 +43,7 @@ from aggregato.api.schemas import Entry, PageResponse, entry_from_row, work_from
 from aggregato.db.engine import transaction
 from aggregato.db.schema import entries, works
 from aggregato.domain.enums import COMPLETED_KINDS, EntryKind, MediaFamily, MediaType, Role
+from aggregato.ingest.writer import operator_delete_entry
 
 router = APIRouter(tags=["log"])
 
@@ -187,3 +190,19 @@ def _utc(value: datetime) -> datetime:
     coerced = aware(value)
     assert coerced is not None
     return coerced
+
+
+@router.delete("/entries/{id}", status_code=204)
+async def delete_entry(request: Request, id: int) -> Response:
+    """Tombstone one entry, and its item's opinions once no live entry is left; resync keeps it so.
+
+    Inputs: the entry id. Writes are already refused to the read-only token and need CSRF with a
+    cookie, by the app-wide auth dependency. Deleting an already deleted entry succeeds again.
+
+    Failure modes: 404 problem+json when no entry has this id; 422 for a non-integer id.
+    """
+    async with transaction(request.app.state.engine) as conn:
+        found = await operator_delete_entry(conn, id, now=request_now(request))
+    if not found:
+        raise ProblemError(status=404, title="Not Found", detail=f"No entry with id {id}.")
+    return Response(status_code=204)
