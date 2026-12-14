@@ -20,7 +20,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Row, Select, and_, case, exists, func, nulls_last, select
+from sqlalchemy import (
+    Boolean,
+    ColumnElement,
+    Row,
+    Select,
+    and_,
+    case,
+    exists,
+    false,
+    func,
+    nulls_last,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.api.errors import ProblemError, error_type
@@ -35,7 +48,15 @@ from aggregato.api.pagination import (
     encode_cursor,
     keyset_where,
 )
-from aggregato.db.schema import creators, entries, opinions, provider_items, work_credits, works
+from aggregato.db.schema import (
+    creators,
+    entries,
+    opinions,
+    provider_items,
+    providers,
+    work_credits,
+    works,
+)
 from aggregato.db.search import review_condition, work_title_condition
 from aggregato.domain.enums import MediaFamily, MediaType, Role
 from aggregato.domain.families import types_in_families
@@ -72,6 +93,66 @@ def aggregate_filters(
     if not include_deleted:
         conditions.append(deleted_at_col.is_(None))
     return conditions
+
+
+def not_a_cross_provider_echo(
+    providers: Sequence[str] | None = None,
+) -> ColumnElement[bool]:
+    """Hide an entry when another provider already logged the same event.
+
+    Moving between platforms, or syncing two that import from each other, leaves one reading with
+    one entry per source: same work, kind and ``logged_at``. Both rows stay stored, because each is
+    that provider's fact; reads keep one live copy as the event's representative, preferring an
+    enabled provider (the one still syncing, so the one whose data stays current) and then the
+    earliest written (lowest ``id``). A reread on another day is a different event and is never
+    collapsed.
+
+    It is a ``WHERE`` predicate, not a ``GROUP BY``, so keyset pagination is unaffected.
+
+    Args:
+        providers: The caller's ``provider`` filter, if any. A twin outside that set cannot stand in
+            for the entry, or filtering to one provider would hide its own entries.
+
+    Returns:
+        A ``NOT EXISTS`` condition over ``entries``.
+    """
+    twin = entries.alias("twin")
+    twin_enabled, entry_enabled = (
+        _provider_enabled(column) for column in (twin.c.provider_id, entries.c.provider_id)
+    )
+    conditions = [
+        # ponytail: whole-work entries only. subject_ref is JSON (no portable equality) and
+        # subject_ref_key is only written for entries without a native id; compare the canonical
+        # key once sub-unit entries from two providers need collapsing too.
+        entries.c.subject_ref.is_(None),
+        twin.c.subject_ref.is_(None),
+        twin.c.work_id == entries.c.work_id,
+        twin.c.kind == entries.c.kind,
+        twin.c.logged_at == entries.c.logged_at,
+        twin.c.provider_id != entries.c.provider_id,
+        twin.c.deleted_at.is_(None),
+        # The twin hides this entry only if it is the better representative.
+        or_(
+            and_(twin_enabled, ~entry_enabled),
+            and_(twin_enabled == entry_enabled, twin.c.id < entries.c.id),
+        ),
+    ]
+    if providers:
+        conditions.append(twin.c.provider_id.in_(providers))
+    return ~exists().where(*conditions)
+
+
+def _provider_enabled(provider_id: ColumnElement[str]) -> ColumnElement[bool]:
+    """Whether a provider is enabled; one with no ``providers`` row (removed) counts as disabled."""
+    # correlate_except: nested inside the EXISTS, auto-correlation looks only one level up and
+    # would otherwise pull ``entries`` into this subquery's FROM, comparing against every entry.
+    enabled = (
+        select(providers.c.enabled)
+        .where(providers.c.id == provider_id)
+        .correlate_except(providers)
+        .scalar_subquery()
+    )
+    return func.coalesce(enabled, false(), type_=Boolean)
 
 
 def media_type_values(
@@ -272,6 +353,7 @@ async def work_aggregates(
                 include_subunits=include_subunits,
                 include_deleted=include_deleted,
             ),
+            not_a_cross_provider_echo(),
         )
         .group_by(entries.c.work_id)
     )

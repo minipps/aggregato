@@ -93,3 +93,19 @@ async def test_deleting_an_entry_removes_it_from_the_log(
     missing = await client.delete("/api/v1/entries/999999")
     assert missing.status_code == 404
     assert missing.headers["content-type"] == "application/problem+json"
+
+
+@pytest.mark.parametrize("path", ["/entries", "/works/not-a-uuid", "/auth/session"])
+async def test_api_responses_are_never_stored_by_a_shared_cache(
+    client: httpx2.AsyncClient, path: str
+) -> None:
+    # Success, problem, and unauthenticated answers alike: a CDN in front of the instance must not
+    # replay one credential's response to another requester.
+    assert (await client.get(f"/api/v1{path}")).headers["cache-control"] == "no-store"
+    unauthenticated = await client.get(f"/api/v1{path}", headers={"Authorization": ""})
+    assert unauthenticated.headers["cache-control"] == "no-store"
+
+
+async def test_cached_images_keep_their_own_cache_policy(client: httpx2.AsyncClient) -> None:
+    response = await client.get(f"/api/v1/media/image/{'0' * 64}")
+    assert response.headers["cache-control"] == "no-store"  # the placeholder is never cached
