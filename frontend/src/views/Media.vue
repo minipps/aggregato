@@ -138,6 +138,8 @@ const empty = computed(() => sections.filter(isEmpty))
 .media-item__cover {
   display: block;
   width: 100%;
+  /* The height attribute would otherwise win over aspect-ratio and stretch the cover. */
+  height: auto;
   aspect-ratio: 2 / 3;
   object-fit: cover;
   border: 1px solid var(--border);
