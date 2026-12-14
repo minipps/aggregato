@@ -144,6 +144,15 @@ structure-change failures do not retry automatically and move the provider to `d
 configuration or provider issue, then trigger a manual sync. The provider status and last error are
 also visible through `/health` and the Providers screen.
 
+## Behind a CDN or caching proxy
+
+Every `/api/` response is private to the credential that requested it, and is sent with
+`Cache-Control: no-store`. A CDN rule that caches everything regardless of origin headers would still
+store those responses and serve them to anyone requesting the same URL, without credentials. Exclude
+`/api/` from caching on the CDN as well: on Cloudflare, add a Cache Rule matching
+`starts_with(http.request.uri.path, "/api/")` for the instance's hostname, set it to *Bypass cache*,
+and order it after any rule that caches the host. Purge the hostname after adding it.
+
 ## Provider configuration in Docker
 
 The normal Compose stack has two long-lived containers: `aggregato` runs the API and scheduler, and
