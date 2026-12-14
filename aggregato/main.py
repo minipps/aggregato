@@ -129,6 +129,12 @@ def _add_security_headers(app: FastAPI) -> None:
     @app.middleware("http")
     async def security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
+        if request.url.path.startswith(f"{API_PREFIX}/"):
+            # An API answer belongs to the credential that asked for it. Without this, a CDN rule
+            # that caches everything stores authenticated JSON and serves it to anyone requesting
+            # the URL, and the browser reuses it for the CDN's TTL, so a page reloaded after a write
+            # shows stale data. Routes with a deliberate policy (cached images) keep their own.
+            response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")

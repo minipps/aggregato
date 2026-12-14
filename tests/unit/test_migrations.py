@@ -876,3 +876,58 @@ def test_0021_keeps_entries_and_opinions_and_marks_none_operator_deleted(tmp_pat
     # An inferred tombstone stays a tombstone, and stays revivable: it was not the operator's.
     assert entry == [("event", "2026-01-04", 0)]
     assert opinion == [(1, 0)]
+
+
+def test_0022_folds_isbns_into_isbn13_and_queues_cross_work_collisions(tmp_path: Path) -> None:
+    """Unclaimed ISBNs are rewritten, same-work copies dropped, cross-work pairs left for review."""
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0021")
+    lone, hardcover, goodreads = "a" * 32, "b" * 32, "c" * 32
+    with closing(sqlite3.connect(db)) as conn:
+        for item_id, (work, provider) in enumerate(
+            ((lone, "goodreads"), (hardcover, "hardcover"), (goodreads, "goodreads")), start=1
+        ):
+            conn.execute(
+                "INSERT INTO works (id, media_type, title, sort_title, metadata, created_at,"
+                " updated_at) VALUES (?, 'book', 'Book', 'book', '{}', '2026-01-01', '2026-01-01')",
+                (work,),
+            )
+            conn.execute(
+                "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+                " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?,"
+                " 'Book', '{}', 1, '2026-01-01', '2026-01-01')",
+                (item_id, provider, str(item_id), work),
+            )
+        for work, namespace, value in (
+            (lone, "isbn", "0306406152"),
+            (lone, "isbn", "1234567890"),  # fails its checksum: left as asserted
+            (hardcover, "isbn13", "9780141439518"),
+            (hardcover, "isbn10", "0141439513"),  # same book, same work: redundant
+            (goodreads, "isbn", "0141439513"),  # same book, other work: a probable duplicate
+        ):
+            conn.execute(
+                "INSERT INTO external_ids (work_id, namespace, value, source, confidence,"
+                " created_at) VALUES (?, ?, ?, 'test', 'asserted', '2026-01-01')",
+                (work, namespace, value),
+            )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        ids = set(conn.execute("SELECT work_id, namespace, value FROM external_ids").fetchall())
+        queue = conn.execute(
+            "SELECT subject, provider_id, payload_ref, candidates, suggestion_kind"
+            " FROM resolution_queue"
+        ).fetchall()
+    assert ids == {
+        (lone, "isbn13", "9780306406157"),
+        (lone, "isbn", "1234567890"),
+        (hardcover, "isbn13", "9780141439518"),
+        (goodreads, "isbn", "0141439513"),
+    }
+    assert len(queue) == 1
+    subject, provider_id, payload_ref, candidates, kind = queue[0]
+    assert (subject, provider_id, payload_ref, kind) == ("work", "goodreads", 3, "shared_isbn")
+    assert [uuid.UUID(c["id"]).hex for c in json.loads(candidates)] == [hardcover]
