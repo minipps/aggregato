@@ -63,7 +63,15 @@ class IdentifierError(ValueError):
 
 
 def canonicalize_identifier(namespace: str, value: str) -> tuple[str, str]:
-    """Normalize and validate one asserted identifier before lookup or storage."""
+    """Normalize and validate one asserted identifier before lookup or storage.
+
+    ISBNs in any namespace (``isbn``, ``isbn10``, ``isbn13``) come back as ``isbn13``, so two
+    sources that labelled the same book differently resolve to one work.
+
+    Raises:
+        IdentifierError: The namespace is unregistered, the value is empty, or an ISBN fails its
+            length or checksum.
+    """
     normalized_namespace = namespace.strip().casefold()
     normalized_value = value.strip()
     if normalized_namespace not in REGISTERED_NAMESPACES:
@@ -88,7 +96,21 @@ def canonicalize_identifier(namespace: str, value: str) -> tuple[str, str]:
             valid = False
         if not valid:
             raise IdentifierError(f"invalid ISBN value {value!r}")
+    if normalized_namespace in {"isbn", "isbn10"}:
+        # One book, one key: sources disagree on whether they label an ISBN-10, an ISBN-13 or a
+        # bare "isbn", and identity lookup is an exact (namespace, value) match. Every ISBN-10 has
+        # exactly one ISBN-13 (978 prefix, recomputed check digit), so the fold loses nothing.
+        return "isbn13", isbn10_to_isbn13(normalized_value)
     return normalized_namespace, normalized_value
+
+
+def isbn10_to_isbn13(value: str) -> str:
+    """Return the ISBN-13 for a checksum-valid ISBN-10; an ISBN-13 is returned unchanged."""
+    if len(value) == 13:
+        return value
+    body = "978" + value[:9]
+    total = sum((1 if index % 2 == 0 else 3) * int(digit) for index, digit in enumerate(body))
+    return body + str((10 - total % 10) % 10)
 
 
 def _valid_isbn10(value: str) -> bool:

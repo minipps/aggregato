@@ -496,6 +496,24 @@ async def test_reasserting_an_identifier_does_not_duplicate_it(conn: AsyncConnec
     assert await _count(conn, external_ids) == 1
 
 
+async def test_an_isbn_labelled_differently_resolves_to_the_same_work(
+    conn: AsyncConnection,
+) -> None:
+    """Regression: a Goodreads ``isbn`` and a Hardcover ``isbn13`` for one book made two works."""
+    await write_batches(
+        conn, ctx(), [(RawRecord(native_id="a", payload={}), batch(ids=[("isbn", "0306406152")]))]
+    )
+    await write_batches(
+        conn,
+        ctx(),
+        [(RawRecord(native_id="b", payload={}), batch(ids=[("isbn13", "9780306406157")]))],
+    )
+
+    assert await _count(conn, works) == 1
+    stored = await conn.execute(select(external_ids.c.namespace, external_ids.c.value))
+    assert stored.all() == [("isbn13", "9780306406157")]
+
+
 # --- Search index, same transaction -----------------------------------------------------------
 
 
