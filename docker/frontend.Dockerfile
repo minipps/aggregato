@@ -3,7 +3,10 @@
 # Base images use exact version tags plus immutable manifest digests, matching the backend image.
 
 # --- Stage 1: build the SPA --------------------------------------------------------------------
-FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend-build
+# The built SPA is static JS and CSS, identical for every platform, so this stage runs natively on
+# the builder instead of under QEMU for each target. Node under arm64 emulation has crashed with an
+# illegal instruction; only the nginx stage below is per-platform, and it only copies files.
+FROM --platform=$BUILDPLATFORM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend-build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm install --global npm@12.2.0 --silent && npm --loglevel=error ci
