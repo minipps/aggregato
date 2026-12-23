@@ -1114,7 +1114,7 @@ components:
         finished_at: { type: string, format: date-time, nullable: true }
         updated_at: { type: string, format: date-time }
         items_seen: { type: integer }
-        items_written: { type: integer }
+        items_written: { type: integer, description: "Records that were new or had changed. In a successful run, the rest of items_seen that did not fail was already archived." }
         items_failed: { type: integer }
         progress_total: { type: integer, nullable: true, description: Null when the provider cannot announce a total }
         progress_percent: { type: integer, nullable: true, minimum: 0, maximum: 100 }

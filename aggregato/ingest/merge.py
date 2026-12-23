@@ -31,6 +31,7 @@ from aggregato.db.schema import (
 )
 from aggregato.db.search import SearchKind, rebuild_work_document, unindex_document
 from aggregato.domain.enums import ResolutionSubject
+from aggregato.ingest.unchanged import write_again
 
 
 async def merge_works(
@@ -81,6 +82,8 @@ async def merge_works(
         await unindex_document(conn, SearchKind.WORK_TITLE, str(loser))
     await conn.execute(delete(works).where(works.c.id.in_(losers)))
     await rebuild_work_document(conn, winner_id)
+    # The items that moved may fill what the kept work leaves blank.
+    await write_again(conn, provider_items.c.work_id == winner_id)
     return await _log(conn, ResolutionSubject.WORK, "merge", winner_id, losers, None, snapshot, now)
 
 

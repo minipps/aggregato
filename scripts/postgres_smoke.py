@@ -377,7 +377,11 @@ async def smoke(url: str) -> None:
                 new_name="Corrected Postgres Artist",
                 now=NOW,
             )
-            resynced = await write_batches(conn, smoke_context, [smoke_record])
+            unchanged = await write_batches(conn, smoke_context, [smoke_record])
+            assert (unchanged.written, unchanged.unchanged) == (0, 1), "unchanged record rewritten"
+            raw, batch = smoke_record
+            changed = raw.model_copy(update={"payload": {**raw.payload, "changed": True}})
+            resynced = await write_batches(conn, smoke_context, [(changed, batch)])
             if resynced.written != 1 or resynced.failed != 0:
                 failures = await conn.execute(
                     select(ingest_failures.c.error).where(

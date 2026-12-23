@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, TypedDict, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from aggregato.db.engine import transaction
@@ -138,7 +138,13 @@ async def cleanup(
             )
         )
         if not values["image_cache_enabled"]:
-            await conn.execute(delete(image_cache))
+            # The rows stay: they say where each image comes from, and an unchanged record would
+            # not register its image again.
+            await conn.execute(
+                update(image_cache)
+                .where(image_cache.c.bytes_sha256.is_not(None))
+                .values(bytes_sha256=None, content_type=None, size_bytes=None, fetched_at=None)
+            )
     if not values["image_cache_enabled"]:
         image_root = data_dir / "images"
         if image_root.exists():
