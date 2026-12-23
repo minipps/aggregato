@@ -40,14 +40,11 @@ from aggregato.db.schema import (
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import ErrorClass, FetchMode, IngestStage, ProviderStatus, RunStatus
 from aggregato.providers.manifest import BUNDLED_MANIFESTS
-from aggregato.sync.dispatch import (
-    _open_run,
-    _reschedule,
-    build_dispatch,
-    run_once,
-)
+from aggregato.sync.dispatch import build_dispatch
 from aggregato.sync.jobs import ImportLease, claim_import, claim_replay, finish_import
-from aggregato.sync.runner import RunOutcome
+from aggregato.sync.lifecycle import RunPlan, RunResult, close_run, open_run
+from aggregato.sync.run import run_once
+from aggregato.sync.runner import RunOutcome, RunRequest
 from aggregato.sync.scheduler import (
     Scheduler,
     claim,
@@ -261,12 +258,14 @@ async def test_a_full_run_ingests_the_fixture(engine: AsyncEngine) -> None:
     outcome = await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -318,6 +317,57 @@ async def test_a_requested_full_mode_is_honoured_once_and_then_consumed(
     assert modes == [str(FetchMode.FULL), str(FetchMode.INCREMENTAL)]
 
 
+async def test_the_retries_of_a_failing_sync_share_its_lineage(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The history shows them as attempts at one sync, and starts afresh once one succeeds."""
+    offline = True
+
+    async def execute(request: RunRequest, **_: object) -> RunOutcome:
+        if offline and request.mode is not FetchMode.IMPORT:
+            return RunOutcome(status=RunStatus.FAILED, error_class=ErrorClass.TRANSPORT)
+        return RunOutcome(status=RunStatus.SUCCESS)
+
+    monkeypatch.setattr("aggregato.sync.run.execute_run", execute)
+    await enable_fixture(engine)
+    clock = StepClock()
+    dispatch = build_dispatch(engine, config_for(FIXTURE), clock=clock)
+
+    async def run_when_due() -> None:
+        clock.advance(timedelta(days=1))
+        (due,) = await due_providers(engine, now=clock.now())
+        await dispatch(due)
+
+    await run_when_due()
+    await run_when_due()
+    # An upload in between is work of its own, and does not end the retries.
+    async with transaction(engine) as conn:
+        await conn.execute(
+            import_jobs.insert().values(
+                provider_id="fixture",
+                path=str(tmp_path / "export.csv"),
+                lineage_id=uuid.uuid4(),
+                created_at=NOW,
+                attempts=0,
+            )
+        )
+    await run_when_due()
+    await run_when_due()
+    offline = False
+    await run_when_due()
+    await run_when_due()
+
+    async with transaction(engine) as conn:
+        found = await conn.execute(
+            select(sync_runs.c.mode, sync_runs.c.lineage_id).order_by(sync_runs.c.id)
+        )
+        runs = [(row.mode, row.lineage_id) for row in found]
+    assert [mode for mode, _ in runs] == ["incremental"] * 2 + ["import"] + ["incremental"] * 3
+    first, second, upload, third, recovered, fresh = [lineage for _, lineage in runs]
+    assert first == second == third == recovered
+    assert len({first, upload, fresh}) == 3
+
+
 async def test_a_stale_requested_run_keeps_the_new_request_and_inserts_no_run(
     engine: AsyncEngine,
 ) -> None:
@@ -333,16 +383,16 @@ async def test_a_stale_requested_run_keeps_the_new_request_and_inserts_no_run(
         )
 
     with pytest.raises(RuntimeError, match="changed before run creation"):
-        await _open_run(
+        await open_run(
             engine,
-            provider_id="fixture",
-            lineage_id=stale_lineage,
-            attempt=1,
-            mode=FetchMode.FULL,
-            cursor_before=None,
+            RunPlan(
+                provider_id="fixture",
+                mode=FetchMode.FULL,
+                interval_seconds=3600,
+                lineage_id=stale_lineage,
+                requested_mode="full",
+            ),
             now=NOW,
-            requested_mode="full",
-            requested_lineage_id=stale_lineage,
         )
 
     async with transaction(engine) as conn:
@@ -368,30 +418,18 @@ async def test_import_priority_preserves_a_pending_requested_lineage(engine: Asy
             .values(requested_mode="full", requested_lineage_id=requested_lineage)
         )
 
-    run_id = await _open_run(
+    run = await open_run(
         engine,
-        provider_id="fixture",
-        lineage_id=import_lineage,
-        attempt=1,
-        mode=FetchMode.IMPORT,
-        cursor_before=None,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.IMPORT,
+            interval_seconds=3600,
+            lineage_id=import_lineage,
+        ),
         now=NOW,
     )
-    await _reschedule(
-        engine,
-        provider_id="fixture",
-        run_id=run_id,
-        outcome=RunOutcome(status=RunStatus.SUCCESS),
-        written=0,
-        failed=0,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
-        lineage_id=import_lineage,
-        clock=StepClock(),
-        preserve_requested_request=True,
-        requested_lineage_id=requested_lineage,
-    )
+    result = RunResult(run.id, RunOutcome(status=RunStatus.SUCCESS))
+    await close_run(engine, run, result, clock=StepClock())
 
     async with transaction(engine) as conn:
         state = (
@@ -455,30 +493,15 @@ async def test_import_with_null_lease_expiry_is_reclaimed(
 
 async def test_direct_run_cannot_open_a_second_running_row(engine: AsyncEngine) -> None:
     await enable_fixture(engine)
-    first_id = await _open_run(
-        engine,
-        provider_id="fixture",
-        lineage_id=uuid.uuid4(),
-        attempt=1,
-        mode=FetchMode.INCREMENTAL,
-        cursor_before=None,
-        now=NOW,
-    )
+    plan = RunPlan(provider_id="fixture", mode=FetchMode.INCREMENTAL, interval_seconds=3600)
+    first = await open_run(engine, plan, now=NOW)
 
     with pytest.raises(RuntimeError, match="already has a running sync"):
-        await _open_run(
-            engine,
-            provider_id="fixture",
-            lineage_id=uuid.uuid4(),
-            attempt=1,
-            mode=FetchMode.INCREMENTAL,
-            cursor_before=None,
-            now=NOW,
-        )
+        await open_run(engine, plan, now=NOW)
 
     async with transaction(engine) as conn:
         run_ids = [row.id for row in await conn.execute(select(sync_runs.c.id))]
-    assert run_ids == [first_id]
+    assert run_ids == [first.id]
 
 
 async def test_host_failure_after_run_creation_is_finalized(
@@ -489,16 +512,18 @@ async def test_host_failure_after_run_creation_is_finalized(
     def fail_provider_info(*_: object) -> object:
         raise RuntimeError("provider metadata unavailable")
 
-    monkeypatch.setattr("aggregato.sync.dispatch.find_provider", fail_provider_info)
+    monkeypatch.setattr("aggregato.sync.run.find_provider", fail_provider_info)
     outcome = await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -579,12 +604,14 @@ async def test_schema_bump_replays_retained_payloads_before_the_next_sync(
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -594,12 +621,14 @@ async def test_schema_bump_replays_retained_payloads_before_the_next_sync(
     outcome = await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -623,12 +652,14 @@ async def test_the_run_is_recorded_with_counts(engine: AsyncEngine) -> None:
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -663,12 +694,14 @@ async def test_the_cursor_advances_to_the_last_checkpoint(engine: AsyncEngine) -
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -683,12 +716,14 @@ async def test_a_successful_run_reschedules_at_the_normal_interval(engine: Async
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -725,12 +760,14 @@ async def test_a_second_identical_run_writes_nothing_new(engine: AsyncEngine) ->
         await run_once(
             engine,
             config,
-            provider_id="fixture",
-            mode=FetchMode.INCREMENTAL,
-            cursor=None,
-            retry_step=0,
-            consecutive_failures=0,
-            interval_seconds=3600,
+            RunPlan(
+                provider_id="fixture",
+                mode=FetchMode.INCREMENTAL,
+                cursor=None,
+                retry_step=0,
+                consecutive_failures=0,
+                interval_seconds=3600,
+            ),
             clock=clock,
         )
         clock.advance(timedelta(hours=1))
@@ -757,12 +794,14 @@ async def test_a_structure_change_fails_the_run_without_touching_the_archive(
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
     before = await count(engine, entries)
@@ -770,12 +809,14 @@ async def test_a_structure_change_fails_the_run_without_touching_the_archive(
     outcome = await run_once(
         engine,
         config_for(BROKEN),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -792,12 +833,14 @@ async def test_structure_changed_goes_degraded_with_no_retry_scheduled(
     await run_once(
         engine,
         config_for(BROKEN),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=StepClock(),
     )
 
@@ -816,23 +859,27 @@ async def test_a_failed_run_leaves_the_cursor_alone(engine: AsyncEngine) -> None
     await run_once(
         engine,
         config_for(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
     await run_once(
         engine,
         config_for(BROKEN),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 

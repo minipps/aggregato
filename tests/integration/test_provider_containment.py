@@ -14,7 +14,8 @@ from aggregato.db.schema import metadata, provider_state, providers
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import ErrorClass, FetchMode, ProviderStatus, RunStatus
 from aggregato.main import create_app
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 from aggregato.sync.runner import RunOutcome, RunRequest
 from tests.conftest import FrozenClock
 
@@ -65,29 +66,33 @@ async def test_failed_child_is_contained_while_another_provider_and_the_api_cont
             )
         return RunOutcome(RunStatus.SUCCESS)
 
-    monkeypatch.setattr("aggregato.sync.dispatch.execute_run", fake_execute)
+    monkeypatch.setattr("aggregato.sync.run.execute_run", fake_execute)
     clock = FrozenClock(NOW)
     failed, succeeded = await asyncio.gather(
         run_once(
             app.state.engine,
             config,
-            provider_id="fixture",
-            mode=FetchMode.INCREMENTAL,
-            cursor=None,
-            retry_step=0,
-            consecutive_failures=0,
-            interval_seconds=3600,
+            RunPlan(
+                provider_id="fixture",
+                mode=FetchMode.INCREMENTAL,
+                cursor=None,
+                retry_step=0,
+                consecutive_failures=0,
+                interval_seconds=3600,
+            ),
             clock=clock,
         ),
         run_once(
             app.state.engine,
             config,
-            provider_id="listenbrainz",
-            mode=FetchMode.INCREMENTAL,
-            cursor=None,
-            retry_step=0,
-            consecutive_failures=0,
-            interval_seconds=3600,
+            RunPlan(
+                provider_id="listenbrainz",
+                mode=FetchMode.INCREMENTAL,
+                cursor=None,
+                retry_step=0,
+                consecutive_failures=0,
+                interval_seconds=3600,
+            ),
             clock=clock,
         ),
     )

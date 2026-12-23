@@ -17,7 +17,8 @@ from aggregato.db.schema import metadata, provider_state, providers, sync_runs
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import ErrorClass, FetchMode, ProviderStatus, RunStatus
 from aggregato.domain.models import Cursor
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 from aggregato.sync.runner import RunOutcome
 from tests.conftest import FrozenClock
 
@@ -167,19 +168,21 @@ async def test_failure_matrix_records_the_outcome_and_an_operator_action(
         del kwargs
         return outcome
 
-    monkeypatch.setattr("aggregato.sync.dispatch.execute_run", fake_execute)
+    monkeypatch.setattr("aggregato.sync.run.execute_run", fake_execute)
     clock = FrozenClock(NOW)
     await run_once(
         engine,
         config(),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+            lineage_id=uuid.uuid4(),
+        ),
         clock=clock,
-        lineage_id=uuid.uuid4(),
     )
     async with engine.connect() as conn:
         run = (await conn.execute(select(sync_runs))).one()

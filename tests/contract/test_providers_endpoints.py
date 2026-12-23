@@ -21,7 +21,9 @@ from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers, sync_runs
 from aggregato.domain.enums import FetchMode, ProviderStatus, RunStatus
 from aggregato.main import create_app
-from aggregato.sync.scheduler import release
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision
+from aggregato.sync.runner import RunOutcome
 from tests.conftest import FrozenClock
 
 TOKEN = "providers-contract-token"
@@ -253,15 +255,18 @@ async def test_disable_reenable_during_run_keeps_operation_locked(
     assert config.status_code == 409
 
     await release(
-        engine,  # type: ignore[arg-type]
+        engine,
         "fixture",
-        status=ProviderStatus.IDLE,
-        next_run_at=now + timedelta(hours=1),
-        retry_step=0,
-        consecutive_failures=0,
+        RetryDecision(
+            status=ProviderStatus.IDLE,
+            next_run_at=now + timedelta(hours=1),
+            retry_step=0,
+            consecutive_failures=0,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=now,
-        run_id=run_id,
-        run_status=RunStatus.SUCCESS,
+        result=RunResult(run_id, RunOutcome(status=RunStatus.SUCCESS)),
     )
 
     async with transaction(engine) as conn:  # type: ignore[arg-type]

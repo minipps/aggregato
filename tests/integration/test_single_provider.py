@@ -19,7 +19,8 @@ from aggregato.db.search import create_search_index
 from aggregato.domain.clock import Clock
 from aggregato.domain.enums import FetchMode, RunStatus
 from aggregato.main import create_app
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 
 TOKEN = "single-provider-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -102,12 +103,14 @@ async def test_single_provider_operator_journey(
         first = await run_once(
             restarted_app.state.engine,
             config,
-            provider_id="fixture",
-            mode=FetchMode.INCREMENTAL,
-            cursor=None,
-            retry_step=0,
-            consecutive_failures=0,
-            interval_seconds=3600,
+            RunPlan(
+                provider_id="fixture",
+                mode=FetchMode.INCREMENTAL,
+                cursor=None,
+                retry_step=0,
+                consecutive_failures=0,
+                interval_seconds=3600,
+            ),
             clock=FixedClock(),
         )
     finally:
@@ -121,12 +124,14 @@ async def test_single_provider_operator_journey(
     second = await run_once(
         engine,
         config,
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=FixedClock(),
     )
     assert second.status is RunStatus.SUCCESS, second.error_message

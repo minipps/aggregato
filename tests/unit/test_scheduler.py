@@ -26,8 +26,10 @@ from aggregato.db.schema import (
 from aggregato.domain.enums import Capability, ErrorClass, FetchMode, ProviderStatus, RunStatus
 from aggregato.providers.registry import ProviderInfo
 from aggregato.sync import scheduler as scheduler_module
-from aggregato.sync.retry import plan_after_failure
-from aggregato.sync.scheduler import DueProvider, Scheduler, claim, due_providers, release
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision, plan_after_failure
+from aggregato.sync.runner import RunOutcome
+from aggregato.sync.scheduler import DueProvider, Scheduler, claim, due_providers
 from tests.conftest import FrozenClock
 from tests.unit._sync_connection import SyncConnectionAdapter
 
@@ -318,15 +320,7 @@ async def test_never_retry_release_stays_unscheduled_until_manual_due_time(
         normal_interval=timedelta(hours=1),
         lineage_id=uuid.uuid4(),
     )
-    await release(
-        engine,
-        "healthy",
-        status=decision.status,
-        next_run_at=decision.next_run_at,
-        retry_step=decision.retry_step,
-        consecutive_failures=decision.consecutive_failures,
-        now=NOW,
-    )
+    await release(engine, "healthy", decision, now=NOW)
 
     assert await due_providers(engine, now=NOW) == []
     assert not await claim(engine, "healthy", now=NOW)
@@ -374,13 +368,16 @@ async def test_release_refuses_to_overwrite_state_while_another_run_is_open(
         await release(
             engine,
             "healthy",
-            status=ProviderStatus.IDLE,
-            next_run_at=NOW + timedelta(hours=1),
-            retry_step=0,
-            consecutive_failures=0,
+            RetryDecision(
+                status=ProviderStatus.IDLE,
+                next_run_at=NOW + timedelta(hours=1),
+                retry_step=0,
+                consecutive_failures=0,
+                error_class=None,
+                lineage_id=None,
+            ),
             now=NOW,
-            run_id=first_id,
-            run_status=RunStatus.SUCCESS,
+            result=RunResult(first_id, RunOutcome(status=RunStatus.SUCCESS)),
         )
 
     async with transaction(engine) as conn:
@@ -429,13 +426,16 @@ async def test_stale_run_completion_cannot_replace_recovered_state(
     await release(
         engine,
         "healthy",
-        status=ProviderStatus.DEGRADED,
-        next_run_at=NOW + timedelta(hours=1),
-        retry_step=3,
-        consecutive_failures=4,
+        RetryDecision(
+            status=ProviderStatus.DEGRADED,
+            next_run_at=NOW + timedelta(hours=1),
+            retry_step=3,
+            consecutive_failures=4,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=NOW + timedelta(seconds=1),
-        run_id=run_id,
-        run_status=RunStatus.SUCCESS,
+        result=RunResult(run_id, RunOutcome(status=RunStatus.SUCCESS)),
     )
 
     provider, state = await _provider_and_state(engine, "healthy")
@@ -509,11 +509,16 @@ async def test_release_does_not_reenable_a_provider_disabled_while_running(
     await release(
         engine,
         "healthy",
-        status=ProviderStatus.IDLE,
-        next_run_at=next_run,
-        retry_step=2,
-        consecutive_failures=3,
+        RetryDecision(
+            status=ProviderStatus.IDLE,
+            next_run_at=next_run,
+            retry_step=2,
+            consecutive_failures=3,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=NOW,
+        keep_lineage=True,
     )
 
     provider, state = await _provider_and_state(engine, "healthy")

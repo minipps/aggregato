@@ -69,7 +69,10 @@ from aggregato.domain.ratings import RatingScale
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.writer import WriteContext, write_batches
 from aggregato.main import create_app
-from aggregato.sync.scheduler import claim, release
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision
+from aggregato.sync.runner import RunOutcome
+from aggregato.sync.scheduler import claim
 from aggregato.worker import single_worker_lock
 
 NOW = datetime(2026, 8, 7, 12, 0, tzinfo=UTC)
@@ -327,21 +330,24 @@ async def smoke(url: str) -> None:
             )
             run_id = int(result.scalar_one())
 
+        outcome = RunOutcome(
+            status=RunStatus.FAILED,
+            error_class=ErrorClass.TRANSPORT,
+            error_message="postgres smoke retry",
+        )
         await release(
             engine,
             "fixture",
-            status=ProviderStatus.DEGRADED,
-            next_run_at=NOW + timedelta(minutes=1),
-            retry_step=1,
-            consecutive_failures=1,
+            RetryDecision(
+                next_run_at=NOW + timedelta(minutes=1),
+                retry_step=1,
+                consecutive_failures=1,
+                status=ProviderStatus.DEGRADED,
+                error_class=ErrorClass.TRANSPORT,
+                lineage_id=uuid.uuid4(),
+            ),
             now=NOW,
-            run_id=run_id,
-            run_status=RunStatus.FAILED,
-            items_seen=1,
-            items_written=0,
-            items_failed=1,
-            error_class=ErrorClass.TRANSPORT,
-            error_message="postgres smoke retry",
+            result=RunResult(run_id, outcome, seen=1, failed=1),
         )
 
         smoke_context = WriteContext(

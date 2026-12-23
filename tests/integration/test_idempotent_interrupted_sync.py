@@ -29,7 +29,8 @@ from aggregato.db.schema import entries, metadata, provider_state, providers, wo
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import FetchMode, ProviderStatus, RunStatus
 from aggregato.domain.models import Cursor
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 
 FIXTURE = (Path(__file__).parent.parent / "fixtures/fixture/log-two-pages.jsonl").resolve()
 NOW = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
@@ -106,12 +107,14 @@ async def sync(engine: AsyncEngine, clock: StepClock, cursor: Cursor | None = No
     return await run_once(
         engine,
         config(),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=cursor,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=cursor,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -237,12 +240,14 @@ async def test_a_failed_run_after_a_checkpoint_keeps_the_checkpoint(engine: Asyn
     outcome = await run_once(
         engine,
         broken,
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=Cursor(state=cursor_before),
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=Cursor(state=cursor_before),
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -268,12 +273,14 @@ async def test_a_failed_run_does_not_remove_anything(engine: AsyncEngine) -> Non
             {"AGGREGATO_TOKEN": "t", "AGGREGATO_DATA": "./data"},
             db_overrides={"providers": {"fixture": {"path": str(broken_path)}}},
         ),
-        provider_id="fixture",
-        mode=FetchMode.INCREMENTAL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.INCREMENTAL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 

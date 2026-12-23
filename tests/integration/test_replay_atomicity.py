@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,7 +14,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-import aggregato.sync.dispatch as dispatch_module
+import aggregato.sync.run as run_module
 from aggregato.config import Config, load_config
 from aggregato.db.engine import create_engine, transaction
 from aggregato.db.schema import (
@@ -44,9 +45,11 @@ from aggregato.domain.models import (
 )
 from aggregato.providers.manifest import BUNDLED_MANIFESTS
 from aggregato.providers.registry import find_provider
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import OpenRun, RunPlan, RunResult
 from aggregato.sync.protocol import FailureMessage
+from aggregato.sync.run import run_once
 from aggregato.sync.runner import RunOutcome, RunRequest
+from aggregato.sync.write import apply_full_window
 
 NOW = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
 FIXTURE = (Path(__file__).parent.parent / "fixtures/fixture/log-two-pages.jsonl").resolve()
@@ -150,12 +153,14 @@ async def run(
     return await run_once(
         engine,
         config,
-        provider_id="fixture",
-        mode=mode,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=mode,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 
@@ -201,7 +206,7 @@ async def test_replay_rejection_preserves_old_facts_and_version(
         )
         return RunOutcome(status=RunStatus.SUCCESS, records=[(replayed, invalid)])
 
-    monkeypatch.setattr(dispatch_module, "execute_run", execute)
+    monkeypatch.setattr(run_module, "execute_run", execute)
     assert (await run(engine, config_for(), clock)).status is RunStatus.SUCCESS
     monkeypatch.setitem(BUNDLED_MANIFESTS["fixture"], "schema_version", 2)
     clock.advance(timedelta(minutes=1))
@@ -240,7 +245,7 @@ async def test_failed_full_run_never_infers_deletes(
             ],
         )
 
-    monkeypatch.setattr(dispatch_module, "execute_run", execute)
+    monkeypatch.setattr(run_module, "execute_run", execute)
     config = config_for(infer_deletes=True)
     assert (await run(engine, config, clock, mode=FetchMode.FULL)).status is RunStatus.SUCCESS
     clock.advance(timedelta(minutes=1))
@@ -262,7 +267,7 @@ async def test_full_run_guard_checks_failures_even_without_a_failed_count(
     async def execute(_request: RunRequest, **_kwargs: Any) -> RunOutcome:
         return RunOutcome(status=RunStatus.SUCCESS, records=[(old_record, batch("item-1"))])
 
-    monkeypatch.setattr(dispatch_module, "execute_run", execute)
+    monkeypatch.setattr(run_module, "execute_run", execute)
     config = config_for(infer_deletes=True)
     assert (await run(engine, config, clock, mode=FetchMode.FULL)).status is RunStatus.SUCCESS
     clock.advance(timedelta(minutes=1))
@@ -279,16 +284,10 @@ async def test_full_run_guard_checks_failures_even_without_a_failed_count(
     )
     fixture = find_provider("fixture")
     assert fixture is not None
-    await dispatch_module._apply_full_run_guards(
-        engine,
-        provider=fixture,
-        provider_id="fixture",
-        mode=FetchMode.FULL,
-        outcome=outcome,
-        item_count=1,
-        failed_count=0,
-        run_started_at=clock.now(),
-        config={"infer_deletes": True},
+    plan = RunPlan(provider_id="fixture", mode=FetchMode.FULL, interval_seconds=3600)
+    full_run = OpenRun(id=1, plan=plan, lineage_id=uuid.uuid4(), started_at=clock.now())
+    await apply_full_window(
+        engine, fixture, full_run, RunResult(full_run.id, outcome), item_count=1, infer=True
     )
 
     async with transaction(engine) as conn:
@@ -310,10 +309,10 @@ async def test_interrupted_multibatch_replay_resumes_from_committed_items(
             records=[(raw, batch(raw.native_id)) for raw in old_records],
         )
 
-    monkeypatch.setattr(dispatch_module, "execute_run", seed)
+    monkeypatch.setattr(run_module, "execute_run", seed)
     assert (await run(engine, config_for(), clock)).status is RunStatus.SUCCESS
     monkeypatch.setitem(BUNDLED_MANIFESTS["fixture"], "schema_version", 2)
-    monkeypatch.setattr(dispatch_module, "_REPLAY_BATCH_RECORDS", 1)
+    monkeypatch.setattr(run_module, "_REPLAY_BATCH_RECORDS", 1)
 
     async def interrupt_after_first(request: RunRequest, **_kwargs: Any) -> RunOutcome:
         if not request.replay_records:
@@ -327,7 +326,7 @@ async def test_interrupted_multibatch_replay_resumes_from_committed_items(
             records=[(raw, batch(raw.native_id, review="updated replay review"))],
         )
 
-    monkeypatch.setattr(dispatch_module, "execute_run", interrupt_after_first)
+    monkeypatch.setattr(run_module, "execute_run", interrupt_after_first)
     clock.advance(timedelta(minutes=1))
     with pytest.raises(asyncio.CancelledError):
         await run(engine, config_for(), clock)
@@ -358,7 +357,7 @@ async def test_interrupted_multibatch_replay_resumes_from_committed_items(
             records=[(raw, batch(raw.native_id, review="updated replay review"))],
         )
 
-    monkeypatch.setattr(dispatch_module, "execute_run", resume)
+    monkeypatch.setattr(run_module, "execute_run", resume)
     clock.advance(timedelta(minutes=1))
     outcome = await run(engine, config_for(), clock)
 
