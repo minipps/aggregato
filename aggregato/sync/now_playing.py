@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -150,7 +150,7 @@ class NowPlayingMonitor:
                 next_poll_at = now
                 failures = 0
             else:
-                next_poll_at = _aware(row.now_playing_next_poll_at)
+                next_poll_at = row.now_playing_next_poll_at
                 if next_poll_at is None or next_poll_at > now:
                     continue
                 failures = int(row.now_playing_failures or 0)
@@ -260,9 +260,7 @@ class NowPlayingMonitor:
             changed_at: datetime | None = None
             if item_payload is not None:
                 old_item = current.now_playing_item
-                changed_at = (
-                    _aware(current.now_playing_changed_at) if old_item == item_payload else now
-                )
+                changed_at = current.now_playing_changed_at if old_item == item_payload else now
                 if changed_at is None:
                     changed_at = now
                 if item is not None and item.work.image_url:
@@ -291,9 +289,3 @@ def config_fingerprint(settings: dict[str, object], schema_version: int) -> str:
         default=str,
     )
     return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)

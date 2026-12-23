@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aggregato.api.deps import require_websocket_auth
 from aggregato.api.errors import ProblemError
-from aggregato.api.queries import aware
 from aggregato.api.schemas import image_path
 from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers
@@ -143,7 +142,6 @@ async def _snapshot(
     generated_at: datetime,
 ) -> NowPlayingSnapshot:
     """Read and validate fresh playback state in one transaction."""
-    generated_at = aware(generated_at) or generated_at.replace(tzinfo=UTC)
     if not capable_ids:
         return NowPlayingSnapshot(generated_at=generated_at)
 
@@ -164,8 +162,8 @@ async def _snapshot(
 
     items: list[NowPlayingItem] = []
     for row in rows:
-        checked_at = aware(row.now_playing_checked_at)
-        changed_at = aware(row.now_playing_changed_at)
+        checked_at = row.now_playing_checked_at
+        changed_at = row.now_playing_changed_at
         if (
             row.now_playing_item is None
             or checked_at is None

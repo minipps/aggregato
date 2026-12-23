@@ -15,7 +15,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import batched
 from typing import Any, Final
 
@@ -581,5 +581,7 @@ def _decoded(table: Table, row: Mapping[str, Any]) -> dict[str, Any]:
             value = uuid.UUID(value)
         elif isinstance(value, str) and kind is datetime:
             value = datetime.fromisoformat(value)
+            # Snapshots taken on SQLite used to leave the offset out. They were UTC all the same.
+            value = value.replace(tzinfo=UTC) if value.tzinfo is None else value
         values[column.name] = value
     return values

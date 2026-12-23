@@ -644,9 +644,7 @@ async def test_an_image_that_works_again_is_forgiven(
     digest = await _register(engine, "https://93.184.216.34/image.png")
     start = datetime(2026, 9, 1, 12, tzinfo=UTC)
     assert await cached_image(engine, data_dir, digest, now=start) is None
-    # SQLite gives a time back without its zone.
     row = engine.rows[digest]
-    row.failed_at = row.failed_at.replace(tzinfo=None)
     status = 200
 
     assert await cached_image(engine, data_dir, digest, now=start + timedelta(minutes=4)) is None

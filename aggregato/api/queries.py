@@ -17,8 +17,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import Any, Final, overload
+from datetime import datetime
+from typing import Any, Final
 
 from sqlalchemy import (
     Boolean,
@@ -217,21 +217,6 @@ def provider_filter(
     )
 
 
-@overload
-def aware(value: datetime) -> datetime: ...
-@overload
-def aware(value: datetime | None) -> datetime | None: ...
-def aware(value: datetime | None) -> datetime | None:
-    """Stamp UTC on a timestamp SQLite handed back naive.
-
-    Every stored timestamp is UTC (db/types.py), but SQLite has no timestamp type and drops the
-    offset, while the contract says timestamps carry one. This is that boundary.
-    """
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
-
-
 async def fetch_page(
     conn: AsyncConnection,
     statement: Select[Any],
@@ -302,7 +287,7 @@ async def fetch_page(
 def _cursor_value(value: Any) -> CursorValue:
     """Coerce a sort column's value into what the cursor codec accepts."""
     if isinstance(value, datetime):
-        return aware(value)
+        return value
     if value is None or isinstance(value, int):
         return value
     raise TypeError(f"sort column returned {type(value).__name__}, which no cursor can carry")

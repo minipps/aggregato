@@ -3,8 +3,10 @@
 [db/schema.py](../aggregato/db/schema.py) is authoritative for tables, columns, constraints, and indexes. Portable SQLAlchemy types are in [db/types.py](../aggregato/db/types.py); enum vocabularies are in [domain/enums.py](../aggregato/domain/enums.py). This guide records relationships and archive rules rather than duplicating the full schema.
 
 The database is single-user and has no `user_id` column. Storage uses SQLAlchemy Core connections,
-SQLite with WAL by default, or PostgreSQL. Timestamps are timezone-aware UTC; UUIDs and JSON use
-the shared portable types.
+SQLite with WAL by default, or PostgreSQL. UUIDs, JSON and timestamps use the shared portable types.
+
+Every timestamp column uses `TIMESTAMP`. It converts a time to UTC when writing or comparing, always
+returns one in UTC, and refuses a time without an offset. Code that reads a row must not repair it.
 
 ## Schema overview
 

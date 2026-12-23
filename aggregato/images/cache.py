@@ -9,7 +9,7 @@ import socket
 import tempfile
 import threading
 from collections.abc import Collection, Iterator, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Final
@@ -162,8 +162,6 @@ async def cached_image(
 
 
 def _retry_at(failed_at: datetime, failures: int) -> datetime:
-    # SQLite returns a time without its zone. Every stored time is in UTC.
-    failed_at = failed_at if failed_at.tzinfo else failed_at.replace(tzinfo=UTC)
     # Bounded before the multiplication, which would otherwise overflow for a long-dead image.
     delay = _RETRY_AFTER * 4 ** min(max(failures, 1) - 1, 5)
     return failed_at + min(delay, _RETRY_AFTER_AT_MOST)
