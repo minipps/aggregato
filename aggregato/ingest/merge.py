@@ -14,7 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Row, delete, exists, select, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.db.schema import (
@@ -30,6 +30,7 @@ from aggregato.db.schema import (
     works,
 )
 from aggregato.db.search import SearchKind, rebuild_work_document, unindex_document
+from aggregato.db.types import AnyRow
 from aggregato.domain.enums import ResolutionSubject
 from aggregato.ingest.unchanged import write_again
 
@@ -155,7 +156,7 @@ async def _creator_snapshot(conn: AsyncConnection, ids: list[uuid.UUID]) -> dict
     )
 
 
-def json_row(row: Row[Any]) -> dict[str, Any]:
+def json_row(row: AnyRow) -> dict[str, Any]:
     """A database row in the form the merge log stores. Undo turns it back into column values."""
     return {name: _json_value(value) for name, value in row._mapping.items()}
 

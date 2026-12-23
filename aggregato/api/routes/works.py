@@ -14,7 +14,7 @@ import uuid
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Query
-from sqlalchemy import ColumnElement, Row, and_, exists, func, select
+from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.requests import Request
 
@@ -45,6 +45,7 @@ from aggregato.api.schemas import (
 )
 from aggregato.db.engine import transaction
 from aggregato.db.schema import entries, external_ids, opinions, works
+from aggregato.db.types import AnyRow
 from aggregato.domain.enums import MediaFamily, MediaType, Role
 
 router = APIRouter(tags=["log"])
@@ -239,7 +240,7 @@ async def get_work(
 
 async def _records_for(
     conn: AsyncConnection, work_id: uuid.UUID, *, include_subunits: bool
-) -> tuple[list[Row[Any]], list[Row[Any]]]:
+) -> tuple[list[AnyRow], list[AnyRow]]:
     """The work's newest entries and opinions under shared sub-unit and tombstone rules."""
     entry_rows = list(
         await conn.execute(

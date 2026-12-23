@@ -39,6 +39,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Indirect packages too: by default only those named in pyproject.toml are updated, and one named
+    # with an extra, such as uvicorn[standard], is only recognised as an indirect one.
+    allow:
+      - dependency-type: all
     groups:
       python:
         patterns: ["*"]
