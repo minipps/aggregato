@@ -1,7 +1,7 @@
 # Aggregato
 
 
-<img width="1920" height="1200" alt="Aggregato dashboard: every provider healthy, no sync running, and a list of recent listens." src="site/screenshots/dashboard.webp" />
+<img width="1920" height="1200" alt="Aggregato home page with sample data: what is playing now, the last seven days, and covers of recently logged films, books, and tracks." src="site/screenshots/dashboard.webp" />
 
 Aggregato pulls your media logs — films, series, books, comics, albums, games — out of the
 platforms you already log them on and keeps them in one local database you own, browsable through one

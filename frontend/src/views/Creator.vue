@@ -1,79 +1,79 @@
 <script setup lang="ts">
+/** One creator: the works in the archive they are credited for, in the chosen role and order. */
+
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { creator, mergeCreator, splitCreator, toProblem, undoMerge } from '@/api/client'
+import { creator, mergeCreator, splitCreator, works } from '@/api/client'
+import { useIdentityChanges } from '@/api/identity'
 import { readonlyAccess } from '@/api/session'
-import type { Problem } from '@/api/types'
+import type { Role, WorkQuery } from '@/api/types'
+import { usePaged, useRequest } from '@/api/useApi'
+import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
+import IdentityNotice from '@/components/IdentityNotice.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import MergeDialog from '@/components/MergeDialog.vue'
+import PagedList from '@/components/PagedList.vue'
 import SplitDialog from '@/components/SplitDialog.vue'
-import { useRequest } from '@/api/useApi'
+import WorkGrid from '@/components/WorkGrid.vue'
+import { useAddressFilters } from '@/filters'
+import { counted, sentence } from '@/labels'
+import { showTitle } from '@/router/title'
+
+const PAGE_SIZE = 60
+const ORDERS: Record<string, { label: string; query: WorkQuery }> = {
+  logged: { label: 'Last logged', query: { sort: 'last_logged_at' } },
+  newest: { label: 'Newest first', query: { sort: 'release_year' } },
+  rating: { label: 'Highest rated', query: { sort: 'score' } },
+  title: { label: 'Title', query: { sort: 'title', order: 'asc' } },
+}
 
 const route = useRoute()
-const id = computed(() => String(route.params['id'] ?? ''))
-const detail = useRequest(() => creator(id.value))
-watch(id, () => void detail.reload())
-const merging = ref(false)
-const splitting = ref(false)
-const notice = ref('')
-const undoId = ref<number | undefined>()
-const busy = ref(false)
-const mutationError = ref<Problem | undefined>()
-const credits = computed(() => Object.values(detail.data.value?.credits_by_role ?? {}).flat())
+const id = String(route.params['id'] ?? '')
 
-async function saveIdentityChange(
-  action: () => Promise<{ id: number }>,
-  message: string,
-  close: () => void,
-): Promise<void> {
-  if (busy.value || readonlyAccess.value !== false) return
-  busy.value = true
-  mutationError.value = undefined
-  try {
-    const log = await action()
-    close()
-    notice.value = message
-    undoId.value = log.id
-    await detail.reload()
-  } catch (caught) {
-    mutationError.value = toProblem(caught)
-  } finally {
-    busy.value = false
-  }
+const { filters } = useAddressFilters({ role: '', sort: 'logged' }, () => void shelf.restart())
+const detail = useRequest(() => creator(id))
+watch(detail.data, (found) => { if (found) showTitle(found.name) })
+
+const shelf = usePaged(() =>
+  works({
+    creator: id,
+    ...ORDERS[filters.sort]?.query,
+    ...(filters.role === '' ? {} : { role: filters.role as Role }),
+    limit: PAGE_SIZE,
+  }),
+)
+
+const changes = useIdentityChanges(async () => {
+  await Promise.all([detail.reload(), shelf.restart()])
+})
+const open = ref<'merge' | 'split'>()
+
+const roles = computed(() => Object.keys(detail.data.value?.credits_by_role ?? {}))
+const credits = computed(() =>
+  Object.values(detail.data.value?.credits_by_role ?? {}).flat()
+    .toSorted((a, b) => a.work_title.localeCompare(b.work_title)),
+)
+const otherNames = computed(() => {
+  const names = (detail.data.value?.aliases ?? []).map(({ name }) => name)
+  return [...new Set(names)].filter((name) => name !== detail.data.value?.name)
+})
+const facts = computed(() => {
+  const found = detail.data.value
+  if (!found) return ''
+  const kind = found.kind === 'unknown' ? [] : [sentence(found.kind)]
+  return [...kind, `${counted(found.logged_count ?? 0, 'entry', 'entries')} logged`].join(' · ')
+})
+
+async function merge(duplicates: string[]): Promise<void> {
+  const done = `Merged ${counted(duplicates.length, 'creator')} into this one.`
+  if (await changes.change(() => mergeCreator(id, duplicates), done)) open.value = undefined
 }
 
-function merge(loserIds: string[]): Promise<void> {
-  return saveIdentityChange(
-    () => mergeCreator(id.value, loserIds),
-    'Creator records merged.',
-    () => { merging.value = false },
-  )
-}
-
-function split(creditIds: number[], newName?: string): Promise<void> {
-  return saveIdentityChange(
-    () => splitCreator(id.value, creditIds, newName),
-    'Credits split into a new creator.',
-    () => { splitting.value = false },
-  )
-}
-
-async function undo(): Promise<void> {
-  if (busy.value || undoId.value === undefined || readonlyAccess.value !== false) return
-  busy.value = true
-  mutationError.value = undefined
-  try {
-    await undoMerge(undoId.value)
-    undoId.value = undefined
-    notice.value = 'Operation undone.'
-    await detail.reload()
-  } catch (caught) {
-    mutationError.value = toProblem(caught)
-  } finally {
-    busy.value = false
-  }
+async function split(creditIds: number[], newName?: string): Promise<void> {
+  const done = `Split off ${counted(creditIds.length, 'credit')}.`
+  if (await changes.change(() => splitCreator(id, creditIds, newName), done)) open.value = undefined
 }
 </script>
 
@@ -82,63 +82,74 @@ async function undo(): Promise<void> {
     <LoadingState v-if="detail.loading.value" label="Loading creator…" />
     <ErrorState v-else-if="detail.error.value" :problem="detail.error.value" retryable @retry="detail.reload()" />
     <template v-else-if="detail.data.value">
-      <div class="bento">
-        <section class="card card--accent span-2">
-          <div class="card__head">
-            <span class="card__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M5 21a7 7 0 0 1 14 0" />
-              </svg>
-            </span>
-            <h1>{{ detail.data.value.name }}</h1>
-          </div>
-          <p>{{ detail.data.value.kind }} · {{ detail.data.value.logged_count ?? 0 }} logged works</p>
-        </section>
+      <header class="page-head">
+        <div class="who">
+          <h1>{{ detail.data.value.name }}</h1>
+          <p class="muted">{{ facts }}</p>
+          <p v-if="otherNames.length" class="muted">Also known as {{ otherNames.join(', ') }}</p>
+        </div>
+        <p v-if="readonlyAccess === false" class="actions">
+          <button type="button" @click="open = 'merge'">Merge a duplicate</button>
+          <button v-if="credits.length > 1" type="button" @click="open = 'split'">Split</button>
+        </p>
+      </header>
+      <IdentityNotice :changes="changes" />
+      <MergeDialog
+        v-if="open === 'merge'"
+        subject="creator"
+        :target="{ id, name: detail.data.value.name }"
+        :pending="changes.busy.value"
+        :problem="changes.problem.value"
+        @merge="merge"
+        @close="open = undefined"
+      />
+      <SplitDialog
+        v-if="open === 'split'"
+        :creator="detail.data.value.name"
+        :credits="credits"
+        :pending="changes.busy.value"
+        :problem="changes.problem.value"
+        @split="split"
+        @close="open = undefined"
+      />
 
-        <section v-if="readonlyAccess === false" class="card span-2" aria-labelledby="identity-heading">
-          <h2 id="identity-heading">Identity</h2>
-          <p class="actions">
-            <button type="button" :disabled="busy" @click="merging = true">Merge duplicate</button>
-            <button type="button" :disabled="busy" @click="splitting = true">Split credits</button>
-          </p>
-          <MergeDialog
-            v-if="merging && readonlyAccess === false"
-            subject="creator"
-            :winner-id="id"
-            :pending="busy"
-            @merge="merge"
-            @cancel="merging = false"
-          />
-          <SplitDialog
-            v-if="splitting && readonlyAccess === false"
-            :credits="credits"
-            :pending="busy"
-            @split="split"
-            @cancel="splitting = false"
-          />
-          <p v-if="busy" role="status">Saving change…</p>
-          <ErrorState v-if="mutationError" :problem="mutationError" />
-          <p v-if="notice" class="note" role="status">
-            {{ notice }}
-            <button v-if="undoId !== undefined" type="button" :disabled="busy" @click="undo">Undo</button>
-          </p>
-        </section>
-
-        <section
-          v-for="(roleCredits, role) in detail.data.value.credits_by_role ?? {}"
-          :key="role"
-          class="card span-2"
-        >
-          <h2>{{ role }}</h2>
-          <ul class="plain">
-            <li v-for="credit in roleCredits" :key="credit.id">
-              {{ credit.source }} ·
-              <span class="muted">linked by {{ credit.link_confidence }}</span>
-            </li>
-          </ul>
-        </section>
-      </div>
+      <form class="choices" @submit.prevent>
+        <div v-if="roles.length > 1 || filters.role" class="field">
+          <label for="creator-role">Role</label>
+          <select id="creator-role" v-model="filters.role">
+            <option value="">Any</option>
+            <option v-for="role in roles" :key="role" :value="role">{{ sentence(role) }}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="creator-sort">Order</label>
+          <select id="creator-sort" v-model="filters.sort">
+            <option v-for="({ label }, order) in ORDERS" :key="order" :value="order">{{ label }}</option>
+          </select>
+        </div>
+      </form>
+      <PagedList :page="shelf" loading="Loading works…">
+        <template #default="{ items }"><WorkGrid :works="items" :besides="id" /></template>
+        <template #empty><EmptyState title="No works" detail="Nothing in the archive is credited to them in this role." /></template>
+      </PagedList>
     </template>
   </section>
 </template>
+
+<style scoped>
+.who {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.who p,
+.actions {
+  margin: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+</style>

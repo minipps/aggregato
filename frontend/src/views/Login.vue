@@ -40,63 +40,38 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="bento login">
-    <section class="card card--accent span-2">
-      <div class="card__head">
-        <span class="card__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <rect x="4" y="10" width="16" height="10" rx="2" />
-            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-          </svg>
-        </span>
-        <h1>Sign in to Aggregato</h1>
-      </div>
-      <p>
-        Paste the API token from your configuration file. It is exchanged for a session cookie and
-        not stored in the browser.
-      </p>
-      <p>
-        A read-only token signs in the same way and browses the archive without being able to change
-        it.
-      </p>
-    </section>
-
-    <form class="card span-2" @submit.prevent="submit">
-      <h2 class="visually-hidden">Credentials</h2>
-      <div class="field">
-        <label for="api-token">API token</label>
-        <input
-          id="api-token"
-          v-model="token"
-          type="password"
-          name="token"
-          autocomplete="current-password"
-          required
-          :aria-describedby="problem ? 'login-error' : undefined"
-        />
-      </div>
-      <p class="actions">
-        <button type="submit" :disabled="submitting || token === ''">
-          {{ submitting ? 'Signing in…' : 'Sign in' }}
-        </button>
-      </p>
-
-      <div id="login-error">
-        <!-- The problem detail gives a readable explanation when sign-in fails. -->
-        <ErrorState v-if="problem" :problem="problem" />
-      </div>
-    </form>
-  </div>
+  <form class="card login" @submit.prevent="submit">
+    <h1>Sign in</h1>
+    <div class="field">
+      <label for="api-token">API token</label>
+      <!-- The one thing to do on this page. -->
+      <input
+        id="api-token"
+        v-model="token"
+        type="password"
+        name="token"
+        autocomplete="current-password"
+        autofocus
+        required
+        aria-describedby="token-help"
+      />
+    </div>
+    <p id="token-help" class="muted">
+      The one Aggregato was set up with, as AGGREGATO_TOKEN or in its configuration file. This browser does not keep it. A
+      read-only token works too.
+    </p>
+    <ErrorState v-if="problem" :problem="problem" />
+    <button type="submit" :disabled="submitting || token === ''">{{ submitting ? 'Signing in…' : 'Sign in' }}</button>
+  </form>
 </template>
 
 <style scoped>
-/* Sign-in is one task, so the grid stays narrow rather than spreading two tiles across the page. */
 .login {
-  max-width: 52rem;
+  width: min(100%, 26rem);
+  margin: 10vh auto 0;
 }
 
-.field > label {
-  font-weight: 600;
-  color: var(--text);
+.login h1 {
+  margin: 0;
 }
 </style>

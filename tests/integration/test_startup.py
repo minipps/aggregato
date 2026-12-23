@@ -1,4 +1,4 @@
-"""Both processes start from cold, for real .
+"""Both processes start from cold, for real.
 
 Every other test in the suite builds its schema with ``metadata.create_all``, which means none of
 them exercises the startup path an operator actually hits. That gap hid two real bugs:
@@ -65,7 +65,7 @@ async def test_the_api_migrates_on_startup_from_an_empty_directory(data_dir: Pat
 
 
 async def test_starting_twice_is_harmless(data_dir: Path) -> None:
-    """An operator restarts the container; migrations must be idempotent ."""
+    """An operator restarts the container; migrations must be idempotent."""
     config = config_for(data_dir)
     for _ in range(2):
         app = create_app(config)
@@ -144,7 +144,7 @@ async def test_the_scheduler_migrates_when_it_starts_first(data_dir: Path) -> No
 
 
 async def test_an_unset_token_stops_startup(data_dir: Path) -> None:
-    """The only fatal configuration error . Fails at build, not on the first request."""
+    """The only fatal configuration error. Fails at build, not on the first request."""
     from aggregato.config import MissingTokenError
 
     with pytest.raises(MissingTokenError, match="AGGREGATO_TOKEN"):

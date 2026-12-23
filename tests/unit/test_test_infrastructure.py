@@ -1,4 +1,4 @@
-"""The test infrastructure itself .
+"""The test infrastructure itself.
 
 Both fixtures below are project requirements rather than conveniences, so they get a test:
 a socket blocker that silently stopped blocking would let a provider's tests start hitting the real

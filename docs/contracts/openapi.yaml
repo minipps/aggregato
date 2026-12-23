@@ -82,6 +82,16 @@ paths:
           headers:
             Set-Cookie: { schema: { type: string } }
         "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [operations]
+      summary: Sign out
+      description: Ends the session on the server, so a copied cookie stops working too, and clears
+        both cookies. A bearer request has no session to end and succeeds without effect.
+      responses:
+        "204": { description: Session ended; cookies cleared }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
     get:
       tags: [operations]
       summary: Describe the current credential
@@ -108,12 +118,20 @@ paths:
         - $ref: "#/components/parameters/mediaFamily"
         - name: q
           in: query
-          description: Full-text title search; every matching work id is considered before paging.
+          description: Title search. Each word typed matches words that start with it. Every matching work id is considered before paging.
           schema: { type: string }
         - { name: year, in: query, schema: { type: integer } }
         - $ref: "#/components/parameters/provider"
         - { name: creator, in: query, schema: { type: string, format: uuid } }
+        - { name: role, in: query, description: "With creator, asks for one credit that has both.", schema: { $ref: "#/components/schemas/Role" } }
         - { name: has_opinion, in: query, schema: { type: boolean } }
+        - name: sort
+          in: query
+          description: >-
+            last_logged_at and score are those of the work itself, not of its sub-units. A work
+            without the sorted value comes last in either order.
+          schema: { type: string, enum: [created_at, last_logged_at, title, release_year, score], default: created_at }
+        - { name: order, in: query, description: Defaults to asc for title and desc for the rest, schema: { type: string, enum: [asc, desc] } }
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/cursor"
       responses:
@@ -174,7 +192,7 @@ paths:
           schema: { type: boolean, default: false }
         - name: q
           in: query
-          description: Full-text search over titles and review text; every matching id is considered before paging.
+          description: Search over titles and review text. Each word typed matches words that start with it. Every matching id is considered before paging.
           schema: { type: string }
         - { name: sort, in: query, schema: { type: string, enum: [logged_at, ingested_at, score], default: logged_at } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
@@ -234,9 +252,11 @@ paths:
       parameters:
         - { name: kind, in: query, schema: { type: string, enum: [person, group, studio, imprint, unknown] } }
         - { name: role, in: query, schema: { $ref: "#/components/schemas/Role" } }
-        - { name: q, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: "Part of any name the creator is credited under, ignoring case, accents, and a leading article." }
         - $ref: "#/components/parameters/mediaType"
         - $ref: "#/components/parameters/mediaFamily"
+        - { name: sort, in: query, schema: { type: string, enum: [created_at, name, logged_count], default: created_at } }
+        - { name: order, in: query, description: Defaults to asc for name and desc for the rest, schema: { type: string, enum: [asc, desc] } }
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/cursor"
       responses:
@@ -324,6 +344,28 @@ paths:
       responses:
         "200":
           description: Sync run history, newest first, grouped by retry lineage. Provider check runs are excluded; use `Provider.last_check` for the latest diagnostic. Pages are keyset-paginated and capped by the shared limit parameter.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/SyncRun" } }
+
+  /sync/runs:
+    get:
+      tags: [operations]
+      summary: List the sync runs of every provider
+      parameters:
+        - { name: provider, in: query, schema: { type: string } }
+        - name: status
+          in: query
+          schema: { type: array, items: { $ref: "#/components/schemas/RunStatus" } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Sync run history, newest first. `lineage_id` groups the retries of one run. Provider check runs are excluded; use `Provider.last_check` for the latest diagnostic.
           content:
             application/json:
               schema:
@@ -446,11 +488,34 @@ paths:
   /providers/{id}/config:
     put:
       tags: [providers]
-      summary: Validate and persist provider configuration
+      summary: Replace a provider's whole configuration
       description: >-
+        A setting missing from the body is forgotten, credentials included; use PATCH to keep it.
         Settings remain local; only the safe settings projection is returned. Configuration cannot
         change during a sync (409). Saving does not enable a provider. For an enabled provider whose
         schedule was suspended, a valid configuration change sets an explicit due timestamp.
+      parameters:
+        - $ref: "#/components/parameters/providerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Provider configuration saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [providers]
+      summary: Change some provider settings and keep the rest
+      description: >-
+        JSON Merge Patch over the stored settings: a setting missing from the body keeps its stored
+        value, and null removes one, returning it to the provider's default. The merged result is
+        validated as a whole. Otherwise identical to PUT, including the 409 during a sync.
       parameters:
         - $ref: "#/components/parameters/providerId"
       requestBody:
@@ -495,7 +560,7 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422":
-          description: File rejected; the archive is unchanged ( scenario 3)
+          description: File rejected; the archive is unchanged
           $ref: "#/components/responses/Problem"
         "503": { $ref: "#/components/responses/Problem" }
 
@@ -607,13 +672,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MergeLogEntry" }
 
+  /merge-log:
+    get:
+      tags: [identity]
+      summary: History of merges, splits, and resolution decisions, newest first
+      description: Undone operations stay in the list, with `undone_at` set.
+      parameters:
+        - { name: subject, in: query, schema: { type: string, enum: [work, creator] } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Page of operations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/MergeLogEntry" } }
+
   /merge-log/{id}/undo:
     post:
       tags: [identity]
-      summary: Reverse a merge, split, or resolution decision 
+      summary: Reverse a merge, split, or resolution decision
+      description: >-
+        Separates the identities again and keeps everything ingested since. Refused with 409, and
+        the reason, when the operation was already undone or a later one has to be undone first.
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "200": { description: Operation reversed }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
   /ingest-failures:
@@ -663,6 +752,8 @@ paths:
       tags: [log]
       parameters:
         - { name: period, in: query, schema: { type: string, enum: [all, year, month, week, day] } }
+        - { name: from, in: query, description: Inclusive lower bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Inclusive upper bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
         - { name: include_subunits, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
@@ -677,7 +768,9 @@ paths:
       parameters:
         - { name: group, in: query, required: true, schema: { type: string, enum: [work, creator] } }
         - { name: role, in: query, schema: { $ref: "#/components/schemas/Role" } }
-        - $ref: "#/components/parameters/mediaType"
+        - { name: media_type, in: query, schema: { $ref: "#/components/schemas/MediaType" } }
+        - { name: from, in: query, description: Inclusive lower bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Inclusive upper bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
         - { name: include_subunits, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
@@ -692,10 +785,18 @@ paths:
       summary: Cached platform-supplied image
       security: []
       description: Fetched lazily on first request, never during a sync. With caching disabled a
-        placeholder is returned; the API never redirects to the third-party host .
+        placeholder is returned; the API never redirects to the third-party host.
         Unauthenticated, so a page can embed the URL in an img tag — the hash is a sha256 of the
         source URL and cannot be enumerated.
-      parameters: [{ name: hash, in: path, required: true, schema: { type: string } }]
+        An image that could not be fetched is tried again after five minutes, and later at most
+        once a day.
+      parameters:
+        - { name: hash, in: path, required: true, schema: { type: string } }
+        - name: size
+          in: query
+          description: A copy that fits in 400 by 600 pixels, as WebP. An image that cannot be
+            shrunk is returned as it is.
+          schema: { type: string, enum: [thumbnail] }
       responses:
         "200":
           description: Image bytes
@@ -725,6 +826,27 @@ paths:
                         status: { $ref: "#/components/schemas/ProviderStatus" }
                         last_success_at: { type: string, format: date-time, nullable: true }
                         consecutive_failures: { type: integer }
+
+  /attention:
+    get:
+      tags: [operations]
+      summary: How many things wait for the operator
+      description: >-
+        Requires operator access. A same-named creator in another media family is only a suggestion
+        and is not counted.
+      responses:
+        "200":
+          description: Counts by where they are dealt with
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers, ingest_failures, resolutions]
+                properties:
+                  providers: { type: integer, description: Enabled providers that cannot sync }
+                  ingest_failures: { type: integer, description: Records that could not be stored }
+                  resolutions: { type: integer, description: Open questions about possible matches }
+        "403": { $ref: "#/components/responses/Problem" }
 
   /export:
     get:
@@ -782,7 +904,7 @@ components:
       name: cursor
       in: query
       schema: { type: string }
-      description: Opaque keyset cursor from the previous page. There is no offset parameter .
+      description: Opaque keyset cursor from the previous page. There is no offset parameter.
     provider:
       name: provider
       in: query
@@ -796,7 +918,7 @@ components:
     mediaFamily:
       name: media_family
       in: query
-      description: Convenience over media_type; individual types stay separately addressable .
+      description: Convenience over media_type; individual types stay separately addressable.
       schema: { type: array, items: { $ref: "#/components/schemas/MediaFamily" } }
       explode: true
 
@@ -893,10 +1015,11 @@ components:
     Rating:
       type: object
       description: Raw and normalized are both returned; normalized is not a cross-platform
-        equivalence claim .
+        equivalence claim.
       properties:
         raw: { type: number, nullable: true }
         scale_id: { type: string, nullable: true }
+        scale_max: { type: number, nullable: true, description: The highest rating the scale has }
         normalized: { type: integer, nullable: true, minimum: 0, maximum: 100 }
 
     ExternalId:
@@ -922,6 +1045,20 @@ components:
         image: { type: string, nullable: true, description: Local cached image path, never a third-party URL }
         entry_count: { type: integer }
         providers: { type: array, items: { type: string } }
+        creators:
+          type: array
+          description: Up to three creators the work is known by, such as a film's directors or an album's performers
+          items: { $ref: "#/components/schemas/CreatorRef" }
+        rating:
+          description: The best live rating of the work itself, the one `sort=score` uses
+          oneOf: [{ $ref: "#/components/schemas/Rating" }, { type: "null" }]
+
+    CreatorRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
 
     WorkDetail:
       allOf:
@@ -962,6 +1099,11 @@ components:
           properties:
             value: { type: number }
             unit: { type: string }
+        rating:
+          description: From the opinion on the same platform record, the one `sort=score` uses
+          oneOf: [{ $ref: "#/components/schemas/Rating" }, { type: "null" }]
+        is_liked: { type: boolean, nullable: true }
+        has_review: { type: boolean }
         ingested_at: { type: string, format: date-time }
         deleted_at: { type: string, format: date-time, nullable: true }
 
@@ -982,9 +1124,11 @@ components:
 
     Credit:
       type: object
-      required: [id, creator_id, role, position, source, link_confidence]
+      required: [id, work_id, work_title, creator_id, role, position, source, link_confidence]
       properties:
         id: { type: integer, format: int64 }
+        work_id: { type: string, format: uuid }
+        work_title: { type: string }
         creator_id: { type: string, format: uuid }
         creator_name: { type: string }
         role: { $ref: "#/components/schemas/Role" }
@@ -1004,7 +1148,7 @@ components:
         image: { type: string, nullable: true }
         families: { type: array, items: { $ref: "#/components/schemas/MediaFamily" } }
         credit_count: { type: integer }
-        logged_count: { type: integer }
+        logged_count: { type: integer, description: Whole-work logged events on works crediting this creator, each counted once. }
 
     CreatorDetail:
       allOf:
@@ -1066,6 +1210,10 @@ components:
           type: object
           additionalProperties: true
           description: Configured values safe to display; passwords, API keys, and other write-only settings are omitted.
+        saved_secret_settings:
+          type: array
+          items: { type: string }
+          description: Names, never values, of configured settings omitted from `current_settings`. Empty for public and read-only clients.
         last_check:
           allOf:
             - $ref: "#/components/schemas/LastCheck"
@@ -1090,7 +1238,7 @@ components:
         finished_at: { type: string, format: date-time, nullable: true }
         updated_at: { type: string, format: date-time }
         items_seen: { type: integer }
-        items_written: { type: integer }
+        items_written: { type: integer, description: "Records that were new or had changed. In a successful run, the rest of items_seen that did not fail was already archived." }
         items_failed: { type: integer }
         progress_total: { type: integer, nullable: true, description: Null when the provider cannot announce a total }
         progress_percent: { type: integer, nullable: true, minimum: 0, maximum: 100 }
@@ -1240,12 +1388,23 @@ components:
           type: array
           items:
             type: object
+            required: [id, label, reason]
+            description: The identity as it is known now, which is another one if it was merged since
             properties:
-              id: { type: string }
-              label: { type: string }
-              score: { type: number }
-              reason: { type: string, description: Why this candidate was proposed ( scenario 1) }
-        proposed: { type: object, description: What is created if every candidate is rejected }
+              id: { type: string, format: uuid }
+              label: { type: string, description: Its title or name }
+              reason: { type: string, description: Why this candidate was proposed }
+              media_type: { type: string, description: Works only }
+              release_year: { type: integer, nullable: true, description: Works only }
+              image: { type: string, nullable: true, description: Works only }
+              creators: { type: array, items: { $ref: "#/components/schemas/CreatorRef" }, description: Works only }
+              families: { type: array, items: { type: string }, description: Creators only }
+              works: { type: array, items: { type: string }, description: "Creators only: a few titles they are credited on" }
+        proposed:
+          type: object
+          description: >-
+            What stays separate if every candidate is rejected. Describes the identity with the
+            properties of a candidate, unless its record is gone.
         created_at: { type: string, format: date-time }
 
     IngestFailure:
@@ -1271,5 +1430,9 @@ components:
         operation: { type: string, enum: [merge, split] }
         winner_id: { type: string }
         loser_ids: { type: array, items: { type: string } }
+        winner_name: { type: string, nullable: true, description: "Name of `winner_id` before the operation, or its current name if the operation created it. Null once it is gone." }
+        other_names: { type: array, items: { type: string }, description: "Names of `loser_ids`; for a decision that moved nothing, of the candidates turned down." }
+        decision: { type: string, nullable: true, enum: [linked, created, split, ignored], description: The resolution decision behind this operation while it stands. }
         performed_at: { type: string, format: date-time }
-        undo_url: { type: string, description:  — every such operation is reversible }
+        undone_at: { type: string, format: date-time, nullable: true }
+        undo_url: { type: string, description: Where to POST to reverse this operation. }

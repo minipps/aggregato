@@ -26,8 +26,10 @@ from aggregato.db.schema import (
 from aggregato.domain.enums import Capability, ErrorClass, FetchMode, ProviderStatus, RunStatus
 from aggregato.providers.registry import ProviderInfo
 from aggregato.sync import scheduler as scheduler_module
-from aggregato.sync.retry import plan_after_failure
-from aggregato.sync.scheduler import DueProvider, Scheduler, claim, due_providers, release
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision, plan_after_failure
+from aggregato.sync.runner import RunOutcome
+from aggregato.sync.scheduler import DueProvider, Scheduler, claim, due_providers
 from tests.conftest import FrozenClock
 from tests.unit._sync_connection import SyncConnectionAdapter
 
@@ -318,15 +320,7 @@ async def test_never_retry_release_stays_unscheduled_until_manual_due_time(
         normal_interval=timedelta(hours=1),
         lineage_id=uuid.uuid4(),
     )
-    await release(
-        engine,
-        "healthy",
-        status=decision.status,
-        next_run_at=decision.next_run_at,
-        retry_step=decision.retry_step,
-        consecutive_failures=decision.consecutive_failures,
-        now=NOW,
-    )
+    await release(engine, "healthy", decision, now=NOW)
 
     assert await due_providers(engine, now=NOW) == []
     assert not await claim(engine, "healthy", now=NOW)
@@ -374,20 +368,23 @@ async def test_release_refuses_to_overwrite_state_while_another_run_is_open(
         await release(
             engine,
             "healthy",
-            status=ProviderStatus.IDLE,
-            next_run_at=NOW + timedelta(hours=1),
-            retry_step=0,
-            consecutive_failures=0,
+            RetryDecision(
+                status=ProviderStatus.IDLE,
+                next_run_at=NOW + timedelta(hours=1),
+                retry_step=0,
+                consecutive_failures=0,
+                error_class=None,
+                lineage_id=None,
+            ),
             now=NOW,
-            run_id=first_id,
-            run_status=RunStatus.SUCCESS,
+            result=RunResult(first_id, RunOutcome(status=RunStatus.SUCCESS)),
         )
 
     async with transaction(engine) as conn:
         statuses = [row.status for row in await conn.execute(select(sync_runs.c.status))]
         state = (await conn.execute(select(provider_state.c.next_run_at))).scalar_one()
     assert statuses == [str(RunStatus.RUNNING), str(RunStatus.RUNNING)]
-    assert state == NOW.replace(tzinfo=None)
+    assert state == NOW
 
 
 async def test_stale_run_completion_cannot_replace_recovered_state(
@@ -429,18 +426,21 @@ async def test_stale_run_completion_cannot_replace_recovered_state(
     await release(
         engine,
         "healthy",
-        status=ProviderStatus.DEGRADED,
-        next_run_at=NOW + timedelta(hours=1),
-        retry_step=3,
-        consecutive_failures=4,
+        RetryDecision(
+            status=ProviderStatus.DEGRADED,
+            next_run_at=NOW + timedelta(hours=1),
+            retry_step=3,
+            consecutive_failures=4,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=NOW + timedelta(seconds=1),
-        run_id=run_id,
-        run_status=RunStatus.SUCCESS,
+        result=RunResult(run_id, RunOutcome(status=RunStatus.SUCCESS)),
     )
 
     provider, state = await _provider_and_state(engine, "healthy")
     assert provider.status == str(ProviderStatus.IDLE)
-    assert state.next_run_at == recovered_schedule.replace(tzinfo=None)
+    assert state.next_run_at == recovered_schedule
     assert state.retry_step == 0
 
 
@@ -468,7 +468,7 @@ async def test_guarded_dispatch_persists_host_error_details(
     assert provider.status == str(ProviderStatus.DEGRADED)
     assert provider.last_error["error_class"] == str(ErrorClass.INTERNAL)
     assert "dispatch exploded" in provider.last_error["message"]
-    assert state.next_run_at == (NOW + timedelta(hours=1)).replace(tzinfo=None)
+    assert state.next_run_at == NOW + timedelta(hours=1)
 
 
 async def test_two_actors_have_exactly_one_successful_claim(
@@ -509,17 +509,22 @@ async def test_release_does_not_reenable_a_provider_disabled_while_running(
     await release(
         engine,
         "healthy",
-        status=ProviderStatus.IDLE,
-        next_run_at=next_run,
-        retry_step=2,
-        consecutive_failures=3,
+        RetryDecision(
+            status=ProviderStatus.IDLE,
+            next_run_at=next_run,
+            retry_step=2,
+            consecutive_failures=3,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=NOW,
+        keep_lineage=True,
     )
 
     provider, state = await _provider_and_state(engine, "healthy")
     assert provider.enabled is False
     assert provider.status == str(ProviderStatus.DISABLED)
-    assert state.next_run_at == next_run.replace(tzinfo=None)
+    assert state.next_run_at == next_run
     assert state.retry_step == 2
     assert state.consecutive_failures == 3
     assert state.requested_mode == "full"

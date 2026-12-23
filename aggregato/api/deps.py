@@ -29,6 +29,9 @@ Authentication details:
 * **Public read-only access is method-gated.** ``api.allow_unauthenticated_readonly`` permits only
   credential-free GET and HEAD requests; writes and websocket connections still require a token or
   session cookie.
+* **Only bearer tokens are rate limited.** A token may be weak enough to guess; a session cookie is
+  a signed 256-bit random value and cannot be. Limiting cookies, or requests with no credential,
+  would lock an operator out because of an old browser tab or someone else on the same address.
 * **``Secure`` only over TLS.** Setting it unconditionally would break a plain-HTTP LAN install,
   which is a supported deployment.
 """
@@ -38,11 +41,11 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
-import time
 from collections import deque
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from hashlib import sha256
+from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated, Final, Literal, cast
 
 from fastapi import Depends, FastAPI, WebSocketException
@@ -64,12 +67,14 @@ __all__ = [
     "SESSION_COOKIE",
     "SESSION_TTL",
     "AuthContext",
+    "AuthFailures",
     "issue_session",
     "register_auth",
     "require_auth",
     "require_bearer",
     "require_operator",
     "require_websocket_auth",
+    "revoke_session",
     "token_fingerprint",
 ]
 
@@ -90,9 +95,11 @@ MAX_ACTIVE_SESSIONS: Final = 100
 _SESSION_ISSUANCE_LOCK_KEY: Final = 482901735
 """PostgreSQL transaction-lock key shared by every API process issuing sessions."""
 
-AUTH_FAILURE_WINDOW_SECONDS: Final = 60.0
+AUTH_FAILURE_WINDOW: Final = timedelta(minutes=1)
 AUTH_FAILURE_LIMIT: Final = 20
-_auth_failures: dict[str, deque[float]] = {}
+"""Wrong bearer tokens accepted from one client per window before it has to wait."""
+
+_MAX_TRACKED_CLIENTS: Final = 1024
 
 _UNAUTHORIZED: Final = 401
 _FORBIDDEN: Final = 403
@@ -122,6 +129,35 @@ class AuthContext:
     readonly: bool = False
 
 
+@dataclass(slots=True)
+class AuthFailures:
+    """Recent wrong bearer tokens by client, held in memory by one API process."""
+
+    _by_client: dict[str, deque[datetime]] = field(default_factory=dict)
+
+    def exhausted(self, client: str, now: datetime) -> bool:
+        """Whether ``client`` has used up its attempts for the current window."""
+        failures = self._by_client.get(client)
+        if failures is None:
+            return False
+        while failures and now - failures[0] >= AUTH_FAILURE_WINDOW:
+            failures.popleft()
+        if not failures:
+            del self._by_client[client]
+        return len(failures) >= AUTH_FAILURE_LIMIT
+
+    def record(self, client: str, now: datetime) -> None:
+        """Count one wrong token, forgetting the client idle longest when too many are tracked."""
+        failures = self._by_client.pop(client, deque())
+        failures.append(now)
+        self._by_client[client] = failures  # last in the dict: the most recent failure
+        if len(self._by_client) > _MAX_TRACKED_CLIENTS:
+            del self._by_client[next(iter(self._by_client))]
+
+    def clear(self, client: str) -> None:
+        self._by_client.pop(client, None)
+
+
 def token_fingerprint(token: str) -> str:
     """Fingerprint of the API token, as stored in ``sessions.token_fingerprint``.
 
@@ -149,6 +185,7 @@ def register_auth(
     """
     app.state.config = config
     app.state.engine = engine
+    app.state.auth_failures = AuthFailures()
     if clock is not None:
         app.state.clock = clock
     elif not hasattr(app.state, "clock"):
@@ -169,7 +206,7 @@ async def require_auth(connection: HTTPConnection) -> AuthContext:
     Failure modes: :class:`~aggregato.api.errors.ProblemError` 401 when no credential is present
     for a protected request, the bearer token does not match, or the session is unknown, expired,
     or was issued under a rotated token; 403 when a cookie-authenticated state-changing request has
-    no valid CSRF token.
+    no valid CSRF token; 429 when this client has presented too many wrong bearer tokens.
     Never FastAPI's default ``{"detail": ...}`` 401 shape.
 
     One exception: reading a cached image is unauthenticated, so a page can embed
@@ -190,16 +227,10 @@ async def require_auth(connection: HTTPConnection) -> AuthContext:
     request = cast(Request, connection)
     if _is_public_image(request):
         return AuthContext(via="bearer", readonly=True)
-    _check_auth_rate(request)
 
     presented = _bearer(request)
     if presented is not None:
-        matched = _match_credential(request, presented)
-        if matched is None:
-            _record_auth_failure(request)
-            raise _unauthorized("The bearer token is not valid.")
-        _clear_auth_failures(request)
-        _, readonly = matched
+        _, readonly = _authenticate_bearer(request, presented)
         if readonly and _is_write(request):
             raise _readonly_forbidden(request.method)
         return AuthContext(via="bearer", readonly=readonly)
@@ -208,7 +239,6 @@ async def require_auth(connection: HTTPConnection) -> AuthContext:
     if cookie is None:
         if _is_public_read(request):
             return AuthContext(via="public", readonly=True)
-        _record_auth_failure(request)
         raise _unauthorized(
             "This request needs an Authorization: Bearer header or a session cookie."
         )
@@ -217,9 +247,7 @@ async def require_auth(connection: HTTPConnection) -> AuthContext:
     except ProblemError:
         if _is_public_read(request):
             return AuthContext(via="public", readonly=True)
-        _record_auth_failure(request)
         raise
-    _clear_auth_failures(request)
     if readonly and _is_write(request):
         raise _readonly_forbidden(request.method)
     if request.method in _UNSAFE_METHODS:
@@ -233,14 +261,14 @@ async def require_bearer(request: Request) -> None:
     Either the API token or ``api.readonly_token`` is accepted; the session issued carries whatever
     the presented credential grants.
 
-    Failure modes: 401 if the header is absent or matches neither token. A session cookie is
-    deliberately not accepted here: the endpoint's job is to turn a token into a cookie.
+    Failure modes: 401 if the header is absent or matches neither token; 429 after too many wrong
+    tokens. A session cookie is deliberately not accepted here: the endpoint's job is to turn a
+    token into a cookie.
     """
     presented = _bearer(request)
-    if presented is None or _match_credential(request, presented) is None:
-        _record_auth_failure(request)
+    if presented is None:
         raise _unauthorized("POST /auth/session requires the API token as a bearer credential.")
-    _clear_auth_failures(request)
+    _authenticate_bearer(request, presented)
 
 
 async def require_operator(
@@ -264,29 +292,17 @@ async def require_websocket_auth(websocket: WebSocket) -> AuthContext:
     clients may still send ``Authorization`` during the handshake; query-string credentials are
     deliberately not supported.
     """
-    _check_auth_rate(websocket)
     presented = _bearer(websocket)
     if presented is not None:
-        matched = _match_credential(websocket, presented)
-        if matched is None:
-            _record_auth_failure(websocket)
-            raise _unauthorized("The bearer token is not valid.")
-        _clear_auth_failures(websocket)
-        _, readonly = matched
+        _, readonly = _authenticate_bearer(websocket, presented)
         return AuthContext(via="bearer", readonly=readonly)
 
     cookie = websocket.cookies.get(SESSION_COOKIE)
     if cookie is None:
-        _record_auth_failure(websocket)
         raise _unauthorized(
             "This websocket needs an Authorization bearer header or a session cookie."
         )
-    try:
-        session_id, _credential, readonly = await _valid_session(websocket, cookie)
-    except ProblemError:
-        _record_auth_failure(websocket)
-        raise
-    _clear_auth_failures(websocket)
+    session_id, _credential, readonly = await _valid_session(websocket, cookie)
     return AuthContext(via="cookie", session_id=session_id, readonly=readonly)
 
 
@@ -336,6 +352,12 @@ async def issue_session(request: Request) -> tuple[str, str]:
             )
         )
     return f"{session_id}.{_sign(token, session_id)}", _csrf_token(token, session_id)
+
+
+async def revoke_session(request: Request, session_id: str) -> None:
+    """End one session, so that its cookie stops working wherever a copy of it is held."""
+    async with transaction(_engine(request)) as conn:
+        await conn.execute(delete(sessions).where(sessions.c.id == session_id))
 
 
 async def _lock_session_issuance(conn: AsyncConnection) -> None:
@@ -418,43 +440,45 @@ def _engine(connection: HTTPConnection) -> AsyncEngine:
     return engine
 
 
-def _auth_client_key(connection: HTTPConnection) -> str:
-    return connection.client.host if connection.client is not None else "unknown"
+def _authenticate_bearer(connection: HTTPConnection, presented: str) -> tuple[str, bool]:
+    """Return the credential ``presented`` equals, limiting how fast one client can guess.
 
-
-def _check_auth_rate(connection: HTTPConnection) -> None:
-    now = time.monotonic()
-    key = _auth_client_key(connection)
-    failures = _auth_failures.get(key)
-    if failures is None:
-        return
-    while failures and now - failures[0] >= AUTH_FAILURE_WINDOW_SECONDS:
-        failures.popleft()
-    if not failures:
-        _auth_failures.pop(key, None)
-    elif len(failures) >= AUTH_FAILURE_LIMIT:
+    Only the full token clears a client's failures. If the read-only one did, anyone holding it
+    could alternate the two and guess the full token without limit.
+    """
+    failures: AuthFailures = connection.app.state.auth_failures
+    client, now = _client_key(connection), request_now(connection)
+    if failures.exhausted(client, now):
         raise ProblemError(
             status=429,
             title="Too many authentication attempts",
             detail="wait before trying to authenticate again",
             type=error_type("auth-rate-limited"),
         )
+    matched = _match_credential(connection, presented)
+    if matched is None:
+        failures.record(client, now)
+        raise _unauthorized("The bearer token is not valid.")
+    _, readonly = matched
+    if not readonly:
+        failures.clear(client)
+    return matched
 
 
-def _record_auth_failure(connection: HTTPConnection) -> None:
-    now = time.monotonic()
-    key = _auth_client_key(connection)
-    failures = _auth_failures.setdefault(key, deque())
-    while failures and now - failures[0] >= AUTH_FAILURE_WINDOW_SECONDS:
-        failures.popleft()
-    failures.append(now)
-    if len(_auth_failures) > 1024:
-        oldest = min(_auth_failures, key=lambda item: _auth_failures[item][0])
-        _auth_failures.pop(oldest, None)
+def _client_key(connection: HTTPConnection) -> str:
+    """Identify the client whose failures are counted together.
 
-
-def _clear_auth_failures(connection: HTTPConnection) -> None:
-    _auth_failures.pop(_auth_client_key(connection), None)
+    A single IPv6 customer usually holds a whole /64, so counting its addresses one by one would
+    limit nobody.
+    """
+    host = connection.client.host if connection.client is not None else "unknown"
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, IPv6Address):
+        return str(address.ipv4_mapped or ip_network((address, 64), strict=False))
+    return host
 
 
 def _bearer(connection: HTTPConnection) -> str | None:

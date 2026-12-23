@@ -128,16 +128,16 @@ def test_invalid_provider_block_disables_only_that_provider(tmp_path: Path) -> N
 
 
 def test_file_pinned_reporting(tmp_path: Path) -> None:
-    """Only what the file set is pinned; env- and default-sourced settings are editable ."""
+    """Only what the file set is pinned; env- and default-sourced settings are editable."""
     path = write_config(tmp_path, {"api": {"port": 9001}, "providers": {"good": {"a": 1}}})
 
     cfg = load_config(env={"AGGREGATO_TOKEN": TOKEN, "AGGREGATO_HOST": "1.2.3.4"}, config_file=path)
 
-    assert cfg.is_file_pinned("api.port")
-    assert cfg.is_file_pinned("providers.good.a")
-    assert not cfg.is_file_pinned("api.host")  # env-sourced
-    assert not cfg.is_file_pinned("data_dir")  # default
-    assert not cfg.is_file_pinned("api.token")
+    assert "api.port" in cfg.file_pinned
+    assert "providers.good.a" in cfg.file_pinned
+    assert "api.host" not in cfg.file_pinned  # env-sourced
+    assert "data_dir" not in cfg.file_pinned  # default
+    assert "api.token" not in cfg.file_pinned
 
 
 def test_interpolation_resolves_and_unset_reference_is_an_error(tmp_path: Path) -> None:
@@ -235,3 +235,16 @@ def test_the_readonly_token_never_reaches_the_api_view(tmp_path: Path) -> None:
     )
     assert config.api.readonly_token is not None
     assert "readonly_token" not in config.public_dict()["api"]
+
+
+def test_saved_settings_replace_the_configured_ones_and_nothing_saved_keeps_them(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "config.yaml"
+    file.write_text(yaml.safe_dump({"providers": {"anilist": {"username": "from-file"}}}))
+    config = load_config({"AGGREGATO_TOKEN": "t"}, config_file=file)
+
+    assert config.settings_in_force("anilist", {"api_url": "x"}) == {"api_url": "x"}
+    for nothing in (None, {}):
+        assert config.settings_in_force("anilist", nothing) == {"username": "from-file"}
+        assert config.settings_in_force("koito", nothing) == {}

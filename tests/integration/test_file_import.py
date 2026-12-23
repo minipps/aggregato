@@ -1,4 +1,4 @@
-"""Phase 7: an export upload reaches the normal worker-owned ingest path."""
+"""An export upload reaches the normal worker-owned ingest path."""
 
 from __future__ import annotations
 

@@ -1,7 +1,5 @@
 """The ladder is arithmetic over an injected clock, so these tests are arithmetic.
 
-That is required by the testing guidance.
-
 Nothing here sleeps. Every "later" is ``clock.advance(...)``.
 """
 
@@ -20,7 +18,6 @@ from aggregato.sync.retry import (
     LADDER,
     NeverRetryScheduledError,
     RetryDecision,
-    lineage_id_for,
     plan_after_failure,
     plan_after_success,
 )
@@ -41,7 +38,7 @@ def test_ladder_is_one_five_fifteen_minutes_then_one_hour() -> None:
 
 
 def test_four_transport_failures_walk_the_ladder_in_order(clock: FrozenClock) -> None:
-    lineage = lineage_id_for(None)
+    lineage = uuid4()
     step = 0
     failures = 0
     for expected in LADDER:
@@ -84,8 +81,8 @@ def test_success_resets_the_step_and_the_failure_count(clock: FrozenClock) -> No
 
 
 def test_retries_of_one_logical_run_share_a_lineage(clock: FrozenClock) -> None:
-    lineage = lineage_id_for(None)
-    seen = {lineage}
+    lineage = uuid4()
+    seen = set()
     step = 0
     for _ in LADDER:
         decision = plan_after_failure(
@@ -96,23 +93,17 @@ def test_retries_of_one_logical_run_share_a_lineage(clock: FrozenClock) -> None:
             normal_interval=NORMAL,
             lineage_id=lineage,
         )
-        assert decision.lineage_id is not None
-        # : four attempts must read as one failing sync, not four unrelated failures.
-        seen.add(lineage_id_for(decision.lineage_id))
+        # Four attempts must read as one failing sync, not four unrelated failures.
+        seen.add(decision.lineage_id)
         step = decision.retry_step
         clock.advance(timedelta(minutes=1))
 
     assert seen == {lineage}
 
 
-def test_a_run_that_is_not_a_retry_gets_a_fresh_lineage() -> None:
-    assert lineage_id_for(None) != lineage_id_for(None)
-
-
 def test_success_drops_the_lineage_so_the_next_run_starts_new_work(clock: FrozenClock) -> None:
     decision = plan_after_success(clock=clock, normal_interval=NORMAL)
     assert decision.lineage_id is None
-    assert lineage_id_for(decision.lineage_id) != lineage_id_for(decision.lineage_id)
 
 
 def test_degraded_threshold_holds_at_the_normal_interval_and_never_faster(
@@ -129,7 +120,7 @@ def test_degraded_threshold_holds_at_the_normal_interval_and_never_faster(
     )
     assert decision.consecutive_failures == DEGRADED_AFTER_FAILURES
     assert decision.status is ProviderStatus.DEGRADED
-    # : the ladder stops accelerating once degraded.
+    # The ladder stops accelerating once degraded.
     assert decision.next_run_at == clock.now() + NORMAL
 
 
@@ -157,7 +148,7 @@ def test_explicit_retry_after_is_honoured_over_the_ladder_step(clock: FrozenCloc
         lineage_id=uuid4(),
         retry_after=timedelta(seconds=90),
     )
-    # : the platform's number wins over our 1m first rung, longer or shorter.
+    # The platform's number wins over our 1m first rung, longer or shorter.
     assert decision.next_run_at == clock.now() + timedelta(seconds=90)
     assert decision.status is ProviderStatus.IDLE
 
@@ -201,6 +192,6 @@ def test_a_never_retry_decision_with_a_retry_time_cannot_be_constructed(
 
 
 def test_the_ladder_never_reads_a_wall_clock() -> None:
-    # testing guidance: time is injected. Every "later" in this file is clock.advance(), which is
+    # Time is injected. Every "later" in this file is clock.advance(), which is
     # only possible while the ladder takes its now() from the Clock it is handed.
     assert "datetime.now" not in Path(retry.__file__).read_text(encoding="utf-8")

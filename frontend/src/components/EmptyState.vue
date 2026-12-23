@@ -26,12 +26,12 @@ const props = defineProps<{ title: string; detail?: string }>()
 
 .state__title {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .state__detail {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.9rem;
+  font-size: var(--size-sm);
 }
 </style>

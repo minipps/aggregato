@@ -1,23 +1,24 @@
 /**
  * Live sync state shared by the operational views.
  *
- * The websocket is a read-only view of durable database state.  A small HTTP refresh is kept as a
- * fallback for older reverse proxies and for browsers without websocket support; the UI still has a
- * useful state while the live connection is being established.
+ * The websocket is a read-only view of durable database state. Without it, whether a proxy blocks
+ * it or the visitor is public, the same snapshot is read over HTTP every few seconds.
  */
 
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 
 import { syncStatus, toProblem } from './client'
+import { useLiveSocket } from './liveSocket'
 import { sessionInfo } from './session'
 import type { Problem, SyncSnapshot } from './types'
 
-const RECONNECT_DELAY_MS = 3000
 const FALLBACK_DELAY_MS = 5000
 
-function websocketUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/v1/ws/sync`
+const SOCKET_PROBLEM: Problem = {
+  type: 'about:blank',
+  title: 'Live sync updates unavailable',
+  status: 0,
+  detail: 'The page will continue checking the sync status in the background.',
 }
 
 function isSnapshot(value: unknown): value is SyncSnapshot {
@@ -34,145 +35,56 @@ function isSnapshot(value: unknown): value is SyncSnapshot {
 }
 
 export function useSyncStream(): {
-  snapshot: ReturnType<typeof shallowRef<SyncSnapshot | undefined>>
-  connected: ReturnType<typeof ref<boolean>>
-  error: ReturnType<typeof ref<Problem | undefined>>
+  snapshot: ShallowRef<SyncSnapshot | undefined>
+  connected: Ref<boolean>
+  error: ComputedRef<Problem | undefined>
 } {
-  const snapshot = shallowRef<SyncSnapshot | undefined>(undefined)
-  const connected = ref(false)
-  const error = ref<Problem | undefined>(undefined)
-  let socket: WebSocket | undefined
-  let stopped = false
+  const { message: snapshot, connected, failed } = useLiveSocket('/ws/sync', isSnapshot)
+  const fallbackError = ref<Problem | undefined>()
   let mounted = false
-  let sessionGeneration = 0
-  let fallbackLoading = false
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
-  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+  let reading = false
+  let timer: ReturnType<typeof setTimeout> | undefined
 
-  function canConnect(): boolean {
-    return sessionInfo.value !== undefined && sessionInfo.value.via !== 'public'
-  }
-
-  function scheduleFallback(): void {
-    if (stopped || connected.value || fallbackTimer !== undefined) return
-    fallbackTimer = setTimeout(() => {
-      fallbackTimer = undefined
-      void loadFallback()
-    }, FALLBACK_DELAY_MS)
-  }
-
-  async function loadFallback(): Promise<void> {
-    if (stopped || connected.value || fallbackLoading || typeof syncStatus !== 'function') return
-    fallbackLoading = true
-    const requestGeneration = sessionGeneration
+  async function readInstead(): Promise<void> {
+    clearTimeout(timer)
+    if (!mounted || connected.value || reading) return
+    reading = true
+    const session = sessionInfo.value
+    const wanted = (): boolean => mounted && !connected.value && session === sessionInfo.value
     try {
       const next = await syncStatus()
-      if (stopped || connected.value || requestGeneration !== sessionGeneration) return
-      snapshot.value = next
-      error.value = undefined
+      if (wanted()) {
+        snapshot.value = next
+        fallbackError.value = undefined
+      }
     } catch (caught) {
-      if (!stopped && !connected.value && requestGeneration === sessionGeneration) {
-        error.value = toProblem(caught)
-      }
+      if (wanted()) fallbackError.value = toProblem(caught)
     } finally {
-      fallbackLoading = false
-      scheduleFallback()
+      reading = false
+      if (mounted && !connected.value) timer = setTimeout(() => void readInstead(), FALLBACK_DELAY_MS)
     }
   }
 
-  function connect(): void {
-    if (stopped || !mounted || !canConnect() || socket || typeof WebSocket === 'undefined') return
-    const currentSession = sessionInfo.value
-    const generation = sessionGeneration
-    const active = new WebSocket(websocketUrl())
-    socket = active
-    active.onopen = () => {
-      if (
-        stopped || socket !== active || !canConnect()
-        || sessionGeneration !== generation || sessionInfo.value !== currentSession
-      ) return
-      connected.value = true
-      error.value = undefined
-      if (fallbackTimer !== undefined) {
-        clearTimeout(fallbackTimer)
-        fallbackTimer = undefined
-      }
-    }
-    active.onmessage = (event: MessageEvent<string>) => {
-      if (
-        stopped || socket !== active || !canConnect() || !connected.value
-        || sessionGeneration !== generation || sessionInfo.value !== currentSession
-      ) return
-      try {
-        const parsed: unknown = JSON.parse(event.data)
-        if (isSnapshot(parsed)) snapshot.value = parsed
-      } catch (caught) {
-        error.value = toProblem(caught)
-      }
-    }
-    active.onerror = () => {
-      if (
-        stopped || socket !== active || !canConnect()
-        || sessionGeneration !== generation || sessionInfo.value !== currentSession
-      ) return
-      error.value = {
-        type: 'about:blank',
-        title: 'Live sync updates unavailable',
-        status: 0,
-        detail: 'The page will continue checking the sync status in the background.',
-      }
-      active.close()
-    }
-    active.onclose = () => {
-      if (
-        stopped || socket !== active || !canConnect()
-        || sessionGeneration !== generation || sessionInfo.value !== currentSession
-      ) return
-      socket = undefined
-      connected.value = false
-      if (canConnect() && reconnectTimer === undefined) {
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = undefined
-          connect()
-        }, RECONNECT_DELAY_MS)
-      }
-      void loadFallback()
-    }
-  }
-
-  watch(sessionInfo, (current) => {
-    if (!mounted) return
-    sessionGeneration += 1
-    if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
-    reconnectTimer = undefined
-    if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
-    fallbackTimer = undefined
-    const active = socket
-    socket = undefined
-    connected.value = false
-    snapshot.value = undefined
-    error.value = undefined
-    active?.close()
-    void loadFallback()
-    if (current && current.via !== 'public') connect()
+  watch(connected, (up) => {
+    if (up) clearTimeout(timer)
+    else void readInstead()
   })
-
+  watch(sessionInfo, () => {
+    fallbackError.value = undefined
+    void readInstead()
+  })
   onMounted(() => {
     mounted = true
-    void loadFallback()
-    connect()
+    void readInstead()
   })
-
   onUnmounted(() => {
-    stopped = true
-    sessionGeneration += 1
-    if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
-    if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
-    const active = socket
-    socket = undefined
-    connected.value = false
-    active?.close()
+    mounted = false
+    clearTimeout(timer)
   })
 
+  const error = computed(() => {
+    if (connected.value) return undefined
+    return fallbackError.value ?? (failed.value ? SOCKET_PROBLEM : undefined)
+  })
   return { snapshot, connected, error }
 }

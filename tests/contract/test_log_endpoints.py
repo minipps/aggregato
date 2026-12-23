@@ -1,4 +1,4 @@
-"""Contract smoke tests for the  log resources ."""
+"""Contract smoke tests for the log resources."""
 
 from __future__ import annotations
 

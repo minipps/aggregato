@@ -213,12 +213,7 @@ def _validate_default(
 def _is_public_field(wrapper: dict[str, Any], scalar: dict[str, Any]) -> bool:
     """Use only manifest metadata as the redaction policy; absence is private by default."""
     nodes = (wrapper, scalar)
-    if any(
-        node.get("writeOnly") is True
-        or node.get("format") == "password"
-        or node.get("x-aggregato-public") is False
-        for node in nodes
-    ):
+    if any(_is_withheld(node) for node in nodes):
         return False
     return any(node.get("x-aggregato-public") is True for node in nodes)
 
@@ -321,6 +316,22 @@ def _matches_scalar_type(value: object, kind: object) -> bool:
     )
 
 
+def withheld_settings(schema: object, settings: object) -> list[str]:
+    """Return the names, never the values, of configured settings that are not public.
+
+    This is what lets a form say that a credential is already saved, so that editing another field
+    does not require typing it again.
+    """
+    fields, _ = _setting_fields(schema)
+    if not isinstance(settings, dict):
+        return []
+    return sorted(
+        name
+        for name, field in fields.items()
+        if not field.public and settings.get(name) not in (None, "")
+    )
+
+
 def public_settings(schema: object, settings: object) -> dict[str, Any]:
     """Return valid configured values explicitly marked safe for display or backup."""
     fields, _ = _setting_fields(schema)
@@ -334,3 +345,52 @@ def public_settings(schema: object, settings: object) -> dict[str, Any]:
         and field.public
         and not _validate_field_value(value, field, f"settings.{key}")
     }
+
+
+_CREDENTIAL_NAMES = frozenset(
+    {
+        "access_token",
+        "api_key",
+        "apikey",
+        "client_secret",
+        "credential",
+        "key",
+        "password",
+        "private_key",
+        "secret",
+        "session_cookie",
+        "token",
+    }
+)
+
+
+def split_settings(
+    schema: dict[str, Any], settings: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Separate plain settings from credentials, for the child process that runs the provider.
+
+    A setting is a credential when its schema withholds it or when its name says so, whatever the
+    schema says. One that is merely not marked public stays a plain setting: that mark is about
+    display, and both parts go to the same child.
+    """
+    properties = schema.get("properties", {})
+    plain: dict[str, Any] = {}
+    credentials: dict[str, str] = {}
+    for name, value in settings.items():
+        node = properties.get(name, {})
+        named = name.lower().replace("-", "_") in _CREDENTIAL_NAMES
+        withheld = named or any(_is_withheld(part) for part in (node, *node.get("anyOf", ())))
+        # An optional credential left empty has no text to pass on.
+        if withheld and value is not None:
+            credentials[name] = str(value)
+        else:
+            plain[name] = value
+    return plain, credentials
+
+
+def _is_withheld(node: dict[str, Any]) -> bool:
+    return (
+        node.get("writeOnly") is True
+        or node.get("format") == "password"
+        or node.get("x-aggregato-public") is False
+    )

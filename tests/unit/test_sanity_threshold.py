@@ -1,4 +1,4 @@
-"""The full-fetch count guard blocks destructive inference ."""
+"""The full-fetch count guard blocks destructive inference."""
 
 from __future__ import annotations
 

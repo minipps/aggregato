@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aggregato.api.routes.providers import _lock_import_quota
+from aggregato.api.routes.imports import _lock_import_quota
 
 
 @pytest.mark.asyncio

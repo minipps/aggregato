@@ -1,4 +1,4 @@
-"""A manual work link remains authoritative when the provider resyncs ."""
+"""A manual work link remains authoritative when the provider resyncs."""
 
 from __future__ import annotations
 
@@ -12,12 +12,10 @@ import pytest
 from sqlalchemy import Table, create_engine, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from aggregato.api.routes.identity import _assert_undo_safe, _restore
 from aggregato.db.schema import (
     creator_external_ids,
     creators,
     entries,
-    merge_log,
     metadata,
     opinions,
     provider_items,
@@ -47,6 +45,7 @@ from aggregato.ingest.merge import merge_creators
 from aggregato.ingest.resolve_creator import resolve_creators
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.undo import undo_operation
 from aggregato.ingest.writer import WriteContext, operator_delete_entry, write_batches
 from tests.unit._sync_connection import SyncConnectionAdapter
 
@@ -202,11 +201,7 @@ async def test_creator_split_survives_resync_and_merge_undo(conn: SyncConnection
     assert rows[item_ids["split-one"]].manual_from_creator_id == source_creator
     assert rows[item_ids["split-two"]].creator_id == merge_target
 
-    await _assert_undo_safe(async_conn, creator_merge)
-    await _restore(async_conn, creator_merge)
-    await conn.execute(
-        update(merge_log).where(merge_log.c.id == creator_merge.id).values(undone_at=NOW)
-    )
+    await undo_operation(async_conn, creator_merge.id, now=NOW)
     assert (await write_batches(async_conn, context, records)).failed == 0
     credit_rows = list(await conn.execute(select(work_credits)))
     assert len(credit_rows) == 2
@@ -242,11 +237,7 @@ async def test_creator_split_survives_resync_and_merge_undo(conn: SyncConnection
     assert corrected_credit.creator_id == corrected_merge_target
     assert corrected_credit.manual_from_creator_id == source_creator
 
-    await _assert_undo_safe(async_conn, corrected_merge)
-    await _restore(async_conn, corrected_merge)
-    await conn.execute(
-        update(merge_log).where(merge_log.c.id == corrected_merge.id).values(undone_at=NOW)
-    )
+    await undo_operation(async_conn, corrected_merge.id, now=NOW)
     assert (await write_batches(async_conn, context, records)).failed == 0
     corrected_credit = (
         await conn.execute(
@@ -256,9 +247,7 @@ async def test_creator_split_survives_resync_and_merge_undo(conn: SyncConnection
     assert corrected_credit.creator_id == corrected_creator
     assert corrected_credit.manual_from_creator_id == source_creator
 
-    await _assert_undo_safe(async_conn, split)
-    await _restore(async_conn, split)
-    await conn.execute(update(merge_log).where(merge_log.c.id == split.id).values(undone_at=NOW))
+    await undo_operation(async_conn, split.id, now=NOW)
     assert (await write_batches(async_conn, context, records)).failed == 0
     credit_rows = list(await conn.execute(select(work_credits)))
     assert len(credit_rows) == 2

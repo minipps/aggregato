@@ -24,6 +24,8 @@ const props = defineProps<{
   /** ISO 8601 timestamp from the API (`Entry.logged_at`). */
   at: string | null | undefined
   precision: LoggedPrecision
+  /** Under a heading that gives the day already: the time of an exact entry, and nothing else. */
+  timeOnly?: boolean
 }>()
 
 const UNKNOWN_TEXT = 'Date unknown'
@@ -55,7 +57,7 @@ const rendered = computed<{ text: string; datetime?: string }>(() => {
       if (Number.isNaN(instant.getTime())) return { text: UNKNOWN_TEXT }
       return {
         text: new Intl.DateTimeFormat(undefined, {
-          dateStyle: 'long',
+          ...(props.timeOnly ? {} : { dateStyle: 'long' }),
           timeStyle: 'short',
         }).format(instant),
         datetime: instant.toISOString(),
@@ -78,8 +80,9 @@ const rendered = computed<{ text: string; datetime?: string }>(() => {
 </script>
 
 <template>
+  <template v-if="timeOnly && precision !== 'exact'" />
   <!-- No <time> element is rendered when the date is unknown. -->
-  <span v-if="rendered.datetime === undefined" class="logged-at logged-at--unknown">
+  <span v-else-if="rendered.datetime === undefined" class="logged-at logged-at--unknown">
     {{ rendered.text }}
   </span>
   <time v-else class="logged-at" :datetime="rendered.datetime">{{ rendered.text }}</time>

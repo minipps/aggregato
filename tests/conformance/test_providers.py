@@ -1,8 +1,8 @@
 """The provider conformance suite — contract §5, groups 1 to 10.
 
 Every bundled provider is registered in ``conftest.py`` and must pass all of this; it is also what a
-third-party provider runs to prove compliance . Each test names the group it implements, and
-cites the requirement the group exists for — a group whose reason is unclear gets weakened by the
+third-party provider runs to prove compliance. Each test names the group it implements, and
+says what the group exists for — a group whose reason is unclear gets weakened by the
 first person it inconveniences.
 
 Nothing here touches the network or reads a credential. The autouse socket blocker in
@@ -74,10 +74,10 @@ def test_group1_identity_declarations(provider: Provider) -> None:
     """Group 1: ``id`` is a stable slug, ``schema_version`` >= 1, ``default_poll_interval`` is set.
 
     ``id`` is the join key for every row the provider has ever written and must survive a migration
-    to a better acquisition surface , so it is restricted to a slug: anything needing
+    to a better acquisition surface, so it is restricted to a slug: anything needing
     quoting, casing rules or normalization somewhere downstream is not stable. ``schema_version``
-    drives normalization replay  and ``default_poll_interval`` must come from the platform's
-    own rate limits rather than a global default , so a zero here is a missing decision.
+    drives normalization replay, and ``default_poll_interval`` must come from the platform's
+    own rate limits rather than a global default, so a zero here is a missing decision.
     """
     assert _SLUG.match(provider.id), f"{provider.id!r} is not a stable slug"
     assert provider.name
@@ -88,7 +88,7 @@ def test_group1_identity_declarations(provider: Provider) -> None:
 def test_every_bundled_provider_is_registered() -> None:
     """Not one of the nine: the gate only gates what is registered (contract §5).
 
-    Bundled providers ship with the core , so shipping one that never runs through this
+    Bundled providers ship with the core, so shipping one that never runs through this
     suite has to be impossible rather than discouraged.
     """
     registered = {r.provider_id for r in REGISTERED}
@@ -137,7 +137,7 @@ async def test_group2_declarations_match_observed_behaviour(
     if Capability.HAS_CREDITS in provider.capabilities:
         assert credits, "declares has_credits but no fixture record produces credits"
 
-    # A rating_raw citing an undeclared scale is uninterpretable (, contract §3): 4 of 5 and
+    # A rating_raw citing an undeclared scale is uninterpretable (contract §3): 4 of 5 and
     # 4 of 10 are not the same opinion, and the declaration is the only thing that says which.
     declared_scales = {scale.id for scale in provider.rating_scales}
     cited = {o.rating_scale_id for o in opinions if o.rating_scale_id is not None}
@@ -153,7 +153,7 @@ async def test_group2_declarations_match_observed_behaviour(
         imported = only_records(await fetch_all(provider, import_ctx, None, FetchMode.IMPORT))
         assert [r.native_id for r in imported] == [r.native_id for r in raw_records]
 
-    # Scraping is the lowest surface  and carries the politeness and  obligations, so
+    # Scraping is the lowest surface and carries the politeness obligations, so
     # the two ways of declaring it must agree — a scraper that forgets Capability.SCRAPES would not
     # get the one-in-flight-request-per-host floor the host applies on that basis (contract §2).
     assert (Capability.SCRAPES in provider.capabilities) == (
@@ -174,7 +174,7 @@ def test_group3_normalize_is_pure(
     """Group 3: two calls on the same record produce identical output; sockets blocked; clock
     frozen; no writes.
 
-    This is what makes replay  and credential-free offline tests  possible: replay
+    This is what makes replay and credential-free offline tests possible: replay
     re-runs ``normalize`` over payloads stored months ago, so a value that came from the clock, the
     network or a random source would silently rewrite history on the second pass.
 
@@ -205,7 +205,7 @@ def test_group3_normalize_is_pure(
 
 def test_group4_closed_vocabulary(provider: Provider, raw_records: list[RawRecord]) -> None:
     """Group 4: every ``media_type``, ``role`` and ``subject_ref`` key produced is in the closed
-    vocabulary .
+    vocabulary.
 
     Asserted on the **serialized** form, because that is what crosses the process boundary and what
     the parent-side ingest boundary validates: a provider that bypassed the Pydantic models and
@@ -222,7 +222,7 @@ def test_group4_closed_vocabulary(provider: Provider, raw_records: list[RawRecor
 
         for credit in wire["credits"]:
             assert credit["role"] in role_values, f"invented role {credit['role']!r}"
-            # role_raw is the platform's own word and is deliberately open , but it must be
+            # role_raw is the platform's own word and is deliberately open, but it must be
             # present even when `role` maps cleanly — that is where the distinction survives.
             assert credit["role_raw"]
 
@@ -241,7 +241,7 @@ def _identifiers(node: object, *, under_id_key: bool = False) -> set[str]:
 
     The rule: a scalar counts when its own key looks like an identifier key, or when it sits
     anywhere beneath one (``ids: {imdb: ...}`` — the namespace names cannot be enumerated in
-    advance, which is the whole point of ).
+    advance, which is the whole point of extracting them all).
     """
     found: set[str] = set()
     if isinstance(node, dict):
@@ -258,7 +258,7 @@ def _identifiers(node: object, *, under_id_key: bool = False) -> set[str]:
 def test_group5_every_identifier_reaches_the_output(
     provider: Provider, raw_records: list[RawRecord]
 ) -> None:
-    """Group 5: every identifier visible in the fixture appears in the output .
+    """Group 5: every identifier visible in the fixture appears in the output.
 
     Under the no-enrichment rule this is the single largest lever on match quality, so the test
     walks the raw payload and demands each identifier-looking value come out in ``external_ids``,
@@ -299,9 +299,9 @@ async def test_group6_cursor_round_trip(
 ) -> None:
     """Group 6: fetch to a checkpoint, resume from its cursor, and get no duplicate and no gap.
 
-    A resumed run is the normal case, not the exception:  exists because a long backfill dies
-    partway. A duplicate means the operator's history grows on every crash; a gap means it silently
-    loses records, which is the failure  and  are about.
+    A resumed run is the normal case, not the exception: checkpoints exist because a long backfill
+    dies partway. A duplicate means the operator's history grows on every crash; a gap means it
+    silently loses records, which is the failure checkpoints are there to prevent.
     """
     if provider.acquisition is Acquisition.FEED:
         pytest.skip("rolling RSS snapshots have no resumable cursor")
@@ -522,7 +522,7 @@ async def test_group9_scraping_obligations(
     loaded = {name.split(".")[0] for name in sys.modules}
     assert not loaded.intersection(_SOLVERS), (
         f"{provider.id}'s import graph reaches an anti-bot solver: "
-        f"{sorted(loaded.intersection(_SOLVERS))} ( is a hard line, not a default)"
+        f"{sorted(loaded.intersection(_SOLVERS))} (a hard line, not a default)"
     )
 
 

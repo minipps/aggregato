@@ -1,4 +1,4 @@
-"""The writer is idempotent .
+"""The writer is idempotent.
 
 "A resync writes nothing new" is the claim, and it has two halves that fail differently:
 
@@ -34,6 +34,7 @@ from aggregato.db.schema import (
     creators,
     entries,
     external_ids,
+    ingest_failures,
     metadata,
     opinions,
     provider_items,
@@ -68,6 +69,7 @@ from aggregato.domain.models import (
 )
 from aggregato.domain.ratings import RatingScale
 from aggregato.domain.subject_ref import SubjectRef
+from aggregato.ingest.merge import merge_works
 from aggregato.ingest.writer import (
     WriteContext,
     ensure_rating_scales,
@@ -129,9 +131,9 @@ async def conn(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
         await engine.dispose()
 
 
-def ctx(now: datetime = NOW, *, schema_version: int = 1) -> WriteContext:
+def ctx(now: datetime = NOW, *, schema_version: int = 1, provider_id: str = "test") -> WriteContext:
     return WriteContext(
-        provider_id="test",
+        provider_id=provider_id,
         sync_run_id=1,
         schema_version=schema_version,
         now=now,
@@ -234,8 +236,8 @@ async def test_first_seen_at_survives_a_resync(conn: AsyncConnection) -> None:
     row = (
         await conn.execute(select(provider_items.c.first_seen_at, provider_items.c.last_seen_at))
     ).one()
-    assert row.first_seen_at.replace(tzinfo=UTC) == NOW
-    assert row.last_seen_at.replace(tzinfo=UTC) == NOW + timedelta(days=30)
+    assert row.first_seen_at == NOW
+    assert row.last_seen_at == NOW + timedelta(days=30)
 
 
 async def test_a_changed_rating_updates_rather_than_duplicating(conn: AsyncConnection) -> None:
@@ -358,7 +360,7 @@ async def test_resyncing_an_entry_without_a_native_id_does_not_duplicate(
 
     There is no unique key to conflict on, so this is entirely the writer's own deduplication on
     ``(provider_item_id, kind, logged_at, subject_ref)``. Without it a feed with no event ids
-    duplicates its whole history on every single resync — the exact failure  forbids.
+    duplicates its whole history on every single resync — the exact failure this guards.
     """
     record = (RawRecord(native_id="i-1", payload={"a": 1}), batch(native_id=None))
 
@@ -577,6 +579,113 @@ async def test_a_retitled_work_is_not_findable_under_its_old_title(
     assert len(await matching_ref_ids(conn, SearchKind.WORK_TITLE, "right")) == 1
 
 
+# --- One item owns a shared work's canonical fields ---------------------------------------------
+
+
+def _stated(title: str, year: int | None, original: str | None = None) -> NormalizedBatch:
+    """One provider's description of the work every test in this section shares."""
+    return NormalizedBatch(
+        work=NormalizedWork(
+            media_type=MediaType.FILM, title=title, release_year=year, original_title=original
+        ),
+        external_ids=[
+            NormalizedExternalId(namespace="imdb", value="tt1", confidence=Confidence.ASSERTED)
+        ],
+    )
+
+
+async def _canonical(conn: AsyncConnection) -> tuple[Any, ...]:
+    row = (
+        await conn.execute(select(works.c.title, works.c.release_year, works.c.original_title))
+    ).one()
+    return tuple(row)
+
+
+async def test_a_second_providers_resync_does_not_rename_a_shared_work(
+    conn: AsyncConnection,
+) -> None:
+    """The first provider keeps the title however often, and in whatever order, both resync."""
+    first = (RawRecord(native_id="a", payload={}), _stated("Dancer in the Dark", 2000))
+    second = (RawRecord(native_id="b", payload={}), _stated("DANCER IN THE DARK (film)", 2001))
+    for _ in range(2):
+        await write_batches(conn, ctx(), [first])
+        await write_batches(conn, ctx(provider_id="other"), [second])
+
+    assert await _canonical(conn) == ("Dancer in the Dark", 2000, None)
+    # What the second provider said is kept, on its own item.
+    given = await conn.execute(
+        select(provider_items.c.title_as_given).where(provider_items.c.provider_id == "other")
+    )
+    assert given.scalar_one() == "DANCER IN THE DARK (film)"
+
+
+async def test_a_second_provider_fills_only_what_the_owner_left_blank(
+    conn: AsyncConnection,
+) -> None:
+    await write_batches(
+        conn, ctx(), [(RawRecord(native_id="a", payload={}), _stated("Solaris", None))]
+    )
+    await write_batches(
+        conn,
+        ctx(provider_id="other"),
+        [(RawRecord(native_id="b", payload={}), _stated("Solaris (1972)", 1972, "Солярис"))],
+    )
+    assert await _canonical(conn) == ("Solaris", 1972, "Солярис")
+
+    # The owner still has the last word on a field somebody else filled.
+    await write_batches(
+        conn, ctx(), [(RawRecord(native_id="a", payload={}), _stated("Solaris", 1971))]
+    )
+    assert await _canonical(conn) == ("Solaris", 1971, "Солярис")
+
+
+async def test_an_unchanged_resync_does_not_touch_the_work(conn: AsyncConnection) -> None:
+    record = (RawRecord(native_id="a", payload={}), _stated("Solaris", 1972))
+    await write_batches(conn, ctx(), [record])
+    await write_batches(conn, ctx(NOW + timedelta(days=1)), [record])
+
+    stamp = (await conn.execute(select(works.c.updated_at))).scalar_one()
+    assert stamp == NOW
+
+
+async def test_an_operator_merge_keeps_its_title_when_the_same_provider_resyncs(
+    conn: AsyncConnection,
+) -> None:
+    """Both works came from one provider, and both items keep arriving after the merge."""
+    kept = (RawRecord(native_id="a", payload={}), batch(title="Roads", ids=[("imdb", "tt1")]))
+    merged = (
+        RawRecord(native_id="b", payload={}),
+        batch(title="Roads (Live)", native_id="evt-2", ids=[("imdb", "tt2")]),
+    )
+    await write_batches(conn, ctx(), [kept, merged])
+    ids = {row.title: row.id for row in await conn.execute(select(works.c.id, works.c.title))}
+    await merge_works(conn, winner_id=ids["Roads"], loser_ids=[ids["Roads (Live)"]], now=NOW)
+
+    await write_batches(conn, ctx(NOW + timedelta(days=1)), [kept, merged])
+
+    assert (await conn.execute(select(works.c.title))).scalars().all() == ["Roads"]
+
+
+async def test_the_kept_work_still_takes_corrections_from_its_own_item_after_a_merge(
+    conn: AsyncConnection,
+) -> None:
+    kept = (RawRecord(native_id="a", payload={}), batch(title="Raods", ids=[("imdb", "tt1")]))
+    other = (
+        RawRecord(native_id="b", payload={}),
+        batch(title="Roads (Live)", native_id="evt-2", ids=[("imdb", "tt2")]),
+    )
+    await write_batches(conn, ctx(), [kept])
+    await write_batches(conn, ctx(provider_id="other"), [other])
+    ids = {row.title: row.id for row in await conn.execute(select(works.c.id, works.c.title))}
+    await merge_works(conn, winner_id=ids["Raods"], loser_ids=[ids["Roads (Live)"]], now=NOW)
+
+    corrected = (RawRecord(native_id="a", payload={}), batch(title="Roads", ids=[("imdb", "tt1")]))
+    await write_batches(conn, ctx(), [corrected])
+    await write_batches(conn, ctx(provider_id="other"), [other])
+
+    assert (await conn.execute(select(works.c.title))).scalars().all() == ["Roads"]
+
+
 # --- Rejection, not corruption ----------------------------------------------------------------
 
 
@@ -654,26 +763,19 @@ async def test_a_late_record_failure_rolls_back_every_record_side_effect(
         assert await _count(conn, table) == 0, table.name
 
     # The failure itself is deliberately outside the record savepoint.
-    from aggregato.ingest.failures import unresolved_failures
-
-    assert [failure.raw_payload for failure in await unresolved_failures(conn)] == [
-        {"native": "kept"}
-    ]
+    assert list(await conn.scalars(select(ingest_failures.c.raw_payload))) == [{"native": "kept"}]
 
 
 async def test_a_captured_failure_keeps_its_payload(conn: AsyncConnection) -> None:
-    """Without the payload, "one record failed" is an unreproducible bug report ."""
-    from aggregato.ingest.failures import unresolved_failures
-
+    """Without the payload, "one record failed" is an unreproducible bug report."""
     bad = NormalizedBatch(
         work=NormalizedWork(media_type=MediaType.FILM, title="X"),
         opinions=[NormalizedOpinion(rating_raw=Decimal("3"), rating_scale_id="nope")],
     )
     await write_batches(conn, ctx(), [(RawRecord(native_id="a", payload={"keep": "me"}), bad)])
 
-    captured = await unresolved_failures(conn)
-    assert len(captured) == 1
-    assert captured[0].raw_payload == {"keep": "me"}
+    captured = list(await conn.scalars(select(ingest_failures.c.raw_payload)))
+    assert captured == [{"keep": "me"}]
 
 
 # --- A record that now logs nothing withdraws what it logged before -----------------------------
@@ -721,7 +823,7 @@ async def test_a_record_that_now_logs_nothing_tombstones_what_it_logged(
     counts = await write_batches(conn, ctx(NOW + timedelta(days=1)), [(raw, _retracted(batch()))])
 
     assert counts.entries_retracted == 1
-    # A tombstone, not a delete: the row and its history survive .
+    # A tombstone, not a delete: the row and its history survive.
     assert await _count(conn, entries) == 1
     deleted_at = (await conn.execute(select(entries.c.deleted_at))).scalar_one()
     assert deleted_at is not None
@@ -750,7 +852,7 @@ async def test_a_newer_status_replaces_the_recorded_entry(conn: AsyncConnection)
     row = (await conn.execute(select(entries.c.kind, entries.c.logged_at))).one()
     assert await _count(conn, entries) == 1
     assert row.kind == EntryKind.REWATCH
-    assert row.logged_at.replace(tzinfo=UTC) == LOGGED + timedelta(days=3)
+    assert row.logged_at == LOGGED + timedelta(days=3)
 
 
 async def test_retraction_leaves_another_providers_entry_alone(conn: AsyncConnection) -> None:
@@ -806,7 +908,7 @@ async def test_artwork_reaches_a_work_this_run_did_not_create(conn: AsyncConnect
 
 
 async def test_artwork_already_stated_is_not_overwritten(conn: AsyncConnection) -> None:
-    """An existing URL is some provider's stated payload; a resync must not churn it ."""
+    """An existing URL is some provider's stated payload; a resync must not churn it."""
     first = "https://example.invalid/first.jpg"
     record = (RawRecord(native_id="i-1", payload={"a": 1}), _with_image(batch(), first))
     await write_batches(conn, ctx(), [record])
