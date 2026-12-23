@@ -1,7 +1,8 @@
-"""The provider-item index migration preserves existing entries and enables indexed lookups."""
+"""Index migrations preserve what was stored and enable the lookups they were made for."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -12,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects import sqlite
 
 from aggregato.db import migrate
+from aggregato.db.engine import create_engine, transaction
 from aggregato.db.schema import entries
-from aggregato.db.search import review_condition
+from aggregato.db.search import SearchKind, index_document, review_condition
 
 
 def test_0020_indexes_existing_entries_without_losing_them(tmp_path: Path) -> None:
@@ -72,3 +74,45 @@ def test_0020_indexes_existing_entries_without_losing_them(tmp_path: Path) -> No
         review_plan = conn.execute(f"EXPLAIN QUERY PLAN {review_sql}").fetchall()
     assert any("ix_entries_provider_item_id" in row[3] for row in plan)
     assert any("ix_entries_provider_item_id" in row[3] for row in review_plan)
+
+
+def test_0025_keeps_every_document_searchable_and_replaceable(tmp_path: Path) -> None:
+    database = tmp_path / "aggregato.db"
+    config = Config()
+    config.set_main_option("script_location", str(migrate._SCRIPT_LOCATION))
+    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{database}")
+    command.upgrade(config, "0024")
+
+    with closing(sqlite3.connect(database)) as conn:
+        # Revision 0001 now also creates the new table; an archive made before this one lacks it.
+        conn.execute("DROP TABLE search_documents")
+        conn.executemany(
+            "INSERT INTO search_index (kind, ref_id, content) VALUES (?, ?, ?)",
+            [
+                ("work_title", "a", "Stalker"),
+                ("work_title", "b", "Working title"),
+                ("review_text", "1:0", "Slow and wonderful"),
+                ("work_title", "b", "Solaris"),
+            ],
+        )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    async def replace() -> None:
+        engine = create_engine(f"sqlite+aiosqlite:///{database}")
+        try:
+            async with transaction(engine) as conn:
+                await index_document(conn, SearchKind.WORK_TITLE, "a", "The Mirror")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(replace())
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute(
+            "SELECT kind, ref_id, content FROM search_index ORDER BY kind, ref_id"
+        ).fetchall() == [
+            ("review_text", "1:0", "Slow and wonderful"),
+            ("work_title", "a", "The Mirror"),
+            ("work_title", "b", "Solaris"),
+        ]

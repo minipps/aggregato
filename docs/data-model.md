@@ -15,7 +15,7 @@ the shared portable types.
 | Credits | creators, creator_aliases, creator_external_ids, work_credits | Credits join creators to works and retain the source role and identity confidence. |
 | Resolution | resolution_queue, merge_log | Queue items may point to provider items; merge-log snapshots let undo tell the identities apart again. |
 | Sync | providers, provider_state, sync_runs, import_jobs, replay_jobs, ingest_failures | Provider state owns the ordinary schedule and cursor. Runs and queued jobs belong to the worker; failures retain rejected payloads. |
-| Host data | settings, sessions, image_cache, search_index | Operator settings, login sessions, cached images, and the dialect-specific search projection. |
+| Host data | settings, sessions, image_cache, search_index, search_documents (SQLite only) | Operator settings, login sessions, cached images, and the dialect-specific search projection. |
 
 ## Archive rules
 
@@ -33,7 +33,7 @@ the shared portable types.
 - Ingestion must preserve explicit manual creator decisions.
 - Ratings retain the raw value and immutable scale definition; the normalized 0–100 value is derived. Ordinal scales require an explicit map, and normalized values are comparable within a scale only.
 - Aggregate log queries exclude sub-unit records and tombstones by default. Include sub-units explicitly. Paged reads use keyset cursors containing the sort value and id; never use OFFSET. Invalid cursors are a 400, and null sort values come last in either direction.
-- Search documents are updated in the same transaction as their source rows. SQLite uses FTS5; PostgreSQL uses tsvector with a GIN index.
+- Search documents are updated in the same transaction as their source rows. SQLite uses FTS5, with `search_documents` recording which FTS5 row holds each document so that no write scans the index; PostgreSQL uses tsvector with a GIN index. A search finds the documents that have, for each word typed, a word starting with it.
 
 Manual creator splits retain a historical creator UUID without a foreign key: the original creator
 may later be merged and removed. The scoped credit override and merge snapshots must survive
