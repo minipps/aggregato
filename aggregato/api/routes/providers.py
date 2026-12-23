@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,6 +43,7 @@ from aggregato.providers.settings import (
     UnsupportedProviderSchema,
     public_settings,
     validate_settings,
+    withheld_settings,
 )
 
 router = APIRouter(tags=["providers"])
@@ -94,6 +96,8 @@ class ProviderView(BaseModel):
     file_pinned_settings: list[str] = Field(default_factory=list)
     #: Configured values that are safe to render.  Write-only and secret fields never leave the API.
     current_settings: dict[str, Any] = Field(default_factory=dict)
+    #: Names of configured settings withheld from ``current_settings``. Empty for read-only clients.
+    saved_secret_settings: list[str] = Field(default_factory=list)
     last_check: LastCheck | None = None
 
 
@@ -200,7 +204,37 @@ async def update_provider_config(
     id: str,
     body: Annotated[dict[str, Any], Body()],
 ) -> ProviderView:
-    """Validate and persist one provider's configuration without enabling it.
+    """Replace one provider's whole configuration without enabling it.
+
+    A setting missing from ``body`` is forgotten, credentials included. Use ``PATCH`` to change some
+    settings and keep the rest.
+    """
+    return await _save_provider_config(request, id, lambda _stored: body)
+
+
+@router.patch("/providers/{id}/config", response_model=ProviderView)
+async def change_provider_config(
+    request: Request,
+    id: str,
+    body: Annotated[dict[str, Any], Body()],
+) -> ProviderView:
+    """Change the settings named in ``body`` and keep every other one, as JSON Merge Patch does.
+
+    ``null`` removes a stored setting, returning it to the provider's default. The merged result is
+    validated as a whole, so a required setting cannot be removed.
+    """
+
+    def merge(stored: dict[str, Any]) -> dict[str, Any]:
+        merged = {**stored, **body}
+        return {name: value for name, value in merged.items() if value is not None}
+
+    return await _save_provider_config(request, id, merge)
+
+
+async def _save_provider_config(
+    request: Request, id: str, build: Callable[[dict[str, Any]], dict[str, Any]]
+) -> ProviderView:
+    """Validate and persist the settings ``build`` makes from the stored ones.
 
     The opaque settings stay in the local database. Responses include only the subset declared
     safe to render by the provider schema; credentials never leave the API. The scheduler reads
@@ -208,7 +242,7 @@ async def update_provider_config(
     failure makes it due immediately; other schedules stay unchanged.
 
     Failure modes: 404 for an unavailable provider; 409 when its settings are pinned by the YAML
-    file; 422 when the body does not satisfy the provider's own configuration model.
+    file; 422 when the result does not satisfy the provider's own configuration model.
     """
     config: Config = request.app.state.config
     engine: AsyncEngine = request.app.state.engine
@@ -221,24 +255,26 @@ async def update_provider_config(
             detail=f"{id} is configured by the mounted YAML file and cannot be changed on the web.",
             type=error_type("provider-config-file-pinned"),
         )
-    errors = validate_settings(info.config_schema, body)
-    if errors:
-        raise ProblemError(
-            status=422,
-            title="Provider configuration is invalid",
-            detail="; ".join(errors),
-            type=error_type("provider-config-invalid"),
-        )
 
     now = request_now(request)
     async with transaction(engine) as conn:
         exists = (
             await conn.execute(
-                select(providers.c.id, providers.c.enabled, providers.c.status)
+                select(providers.c.id, providers.c.enabled, providers.c.status, providers.c.config)
                 .where(providers.c.id == id)
                 .with_for_update()
             )
         ).first()
+        stored = exists.config if exists is not None else None
+        settings = build(stored if isinstance(stored, dict) else {})
+        errors = validate_settings(info.config_schema, settings)
+        if errors:
+            raise ProblemError(
+                status=422,
+                title="Provider configuration is invalid",
+                detail="; ".join(errors),
+                type=error_type("provider-config-invalid"),
+            )
         if exists is not None and exists.status == str(ProviderStatus.SYNCING):
             raise ProblemError(
                 status=409,
@@ -257,7 +293,7 @@ async def update_provider_config(
                     acquisition=info.acquisition,
                     schema_version=info.schema_version,
                     reviewed=info.reviewed,
-                    config=body,
+                    config=settings,
                     created_at=now,
                     updated_at=now,
                 )
@@ -274,7 +310,9 @@ async def update_provider_config(
             )
         else:
             await conn.execute(
-                update(providers).where(providers.c.id == id).values(config=body, updated_at=now)
+                update(providers)
+                .where(providers.c.id == id)
+                .values(config=settings, updated_at=now)
             )
             state_exists = (
                 await conn.execute(
@@ -899,6 +937,8 @@ def _view(
         fallback = config.providers.get(info.id)
         settings = fallback.settings if fallback is not None else {}
     current_settings = _public_settings(info.config_schema, settings)
+    # The schema was accepted just above, so this cannot fail where that did not.
+    saved_secrets = [] if readonly else withheld_settings(info.config_schema, settings)
     last_check = _last_check(row, check_row, readonly=readonly)
 
     if row is None:
@@ -915,6 +955,7 @@ def _view(
             poll_interval_seconds=interval,
             file_pinned_settings=pinned,
             current_settings=current_settings,
+            saved_secret_settings=saved_secrets,
             last_check=last_check,
         )
 
@@ -943,6 +984,7 @@ def _view(
         ),
         file_pinned_settings=pinned,
         current_settings=current_settings,
+        saved_secret_settings=saved_secrets,
         last_check=last_check,
     )
 

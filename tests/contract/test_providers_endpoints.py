@@ -350,6 +350,64 @@ async def test_listing_shows_only_non_sensitive_current_provider_settings(
     assert "token" not in anilist["current_settings"]
 
 
+async def _stored_config(client: httpx2.AsyncClient, provider_id: str) -> dict[str, object]:
+    engine = await _engine_for(client)
+    async with transaction(engine) as conn:  # type: ignore[arg-type]
+        return (
+            await conn.execute(select(providers.c.config).where(providers.c.id == provider_id))
+        ).scalar_one()
+
+
+async def test_changing_one_setting_keeps_the_saved_credential(client: httpx2.AsyncClient) -> None:
+    await client.put(
+        "/api/v1/providers/anilist/config", json={"username": "dawn", "token": "private-token"}
+    )
+
+    response = await client.patch("/api/v1/providers/anilist/config", json={"username": "dusk"})
+
+    assert response.status_code == 200
+    assert response.json()["current_settings"] == {"username": "dusk"}
+    assert response.json()["saved_secret_settings"] == ["token"]
+    assert "private-token" not in response.text
+    assert await _stored_config(client, "anilist") == {
+        "username": "dusk",
+        "token": "private-token",
+    }
+
+
+async def test_null_removes_a_saved_setting(client: httpx2.AsyncClient) -> None:
+    await client.put(
+        "/api/v1/providers/anilist/config", json={"username": "dawn", "token": "private-token"}
+    )
+
+    response = await client.patch("/api/v1/providers/anilist/config", json={"token": None})
+
+    assert response.json()["saved_secret_settings"] == []
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
+@pytest.mark.parametrize("change", [{"username": None}, {"wrong_key": 1}])
+async def test_a_change_that_leaves_the_configuration_invalid_is_not_saved(
+    client: httpx2.AsyncClient, change: dict[str, object]
+) -> None:
+    await client.put("/api/v1/providers/anilist/config", json={"username": "dawn"})
+
+    response = await client.patch("/api/v1/providers/anilist/config", json=change)
+
+    assert response.status_code == 422
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
+async def test_a_first_change_configures_a_provider_without_enabling_it(
+    client: httpx2.AsyncClient,
+) -> None:
+    response = await client.patch("/api/v1/providers/anilist/config", json={"username": "dawn"})
+
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
 async def test_invalid_provider_config_is_rejected_without_creating_provider_state(
     client: httpx2.AsyncClient,
 ) -> None:
