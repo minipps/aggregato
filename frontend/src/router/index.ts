@@ -14,7 +14,7 @@ declare module 'vue-router' {
 // Views are code-split: an operator lands on one screen, and pulling the whole app down to render
 // it is the wrong trade on a single-board host.
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'dashboard', component: () => import('@/views/Dashboard.vue') },
+  { path: '/', name: 'home', component: () => import('@/views/Home.vue') },
   { path: '/login', name: 'login', meta: { title: 'Sign in' }, component: () => import('@/views/Login.vue') },
   { path: '/log', name: 'log', meta: { title: 'Log' }, component: () => import('@/views/Log.vue') },
   { path: '/library', name: 'library', meta: { title: 'Library' }, component: () => import('@/views/Library.vue') },

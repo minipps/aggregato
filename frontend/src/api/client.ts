@@ -27,7 +27,7 @@ import type {
   WorkDetail,
   WorkQuery,
   ArchiveSettings,
-  StatsPeriod,
+  StatsQuery,
   StatsSummary,
   TopStats,
 } from './types'
@@ -307,22 +307,12 @@ export function health(): Promise<Health> {
 }
 
 /** Archive activity counts; sub-unit activity stays excluded unless the caller explicitly opts in. */
-export function statsSummary(
-  period: StatsPeriod = 'all',
-  includeSubunits = false,
-): Promise<StatsSummary> {
-  return request<StatsSummary>('GET', '/stats/summary', {
-    query: { period, include_subunits: includeSubunits },
-  })
+export function statsSummary(query: StatsQuery): Promise<StatsSummary> {
+  return request<StatsSummary>('GET', '/stats/summary', { query: { ...query } })
 }
 
-export function topStats(
-  group: 'work' | 'creator',
-  includeSubunits = false,
-): Promise<TopStats> {
-  return request<TopStats>('GET', '/stats/top', {
-    query: { group, include_subunits: includeSubunits },
-  })
+export function topStats(group: 'work' | 'creator', query: Omit<StatsQuery, 'period'>): Promise<TopStats> {
+  return request<TopStats>('GET', '/stats/top', { query: { group, ...query } })
 }
 
 export function providerRuns(id: string): Pager<SyncRun> {

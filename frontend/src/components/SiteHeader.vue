@@ -12,7 +12,7 @@ import { readonlyAccess, sessionInfo, signOut } from '@/api/session'
 import AppIcon from '@/components/AppIcon.vue'
 
 const PAGES = [
-  { name: 'dashboard', label: 'Home' },
+  { name: 'home', label: 'Home' },
   { name: 'log', label: 'Log' },
   { name: 'library', label: 'Library' },
   { name: 'creators', label: 'Creators' },
@@ -91,7 +91,7 @@ onUnmounted(() => {
 <template>
   <header ref="header" class="site-header" @keydown.esc="dismiss">
     <nav aria-label="Main">
-      <RouterLink class="brand" :to="{ name: 'dashboard' }">
+      <RouterLink class="brand" :to="{ name: 'home' }">
         <!-- The mark is the layout itself: four tiles of a grid, one of them wide. -->
         <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <rect x="1" y="1" width="11" height="7" rx="2" />

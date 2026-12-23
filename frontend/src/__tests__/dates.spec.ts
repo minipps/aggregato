@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { loggedDay } from '../dates'
+import { dayBounds, loggedDay, utcDay } from '../dates'
 
 /** Local time on purpose: "today" is the viewer's. */
 const NOW = new Date(2026, 0, 1, 0, 30)
@@ -26,5 +26,21 @@ describe('the day an entry belongs under', () => {
     expect(loggedDay('2026-01-01T00:00:00Z', 'year', NOW)).toEqual({ key: '2026', label: '2026' })
     expect(loggedDay('2026-01-01T00:00:00Z', 'unknown', NOW).label).toBe('Date unknown')
     expect(loggedDay('not a date', 'exact', NOW).label).toBe('Date unknown')
+  })
+})
+
+describe('the days the API counts by', () => {
+  it('are UTC days, across a new year', () => {
+    const now = new Date('2026-01-01T00:30:00Z')
+    expect([utcDay(0, now), utcDay(-1, now), utcDay(31, now)]).toEqual(['2026-01-01', '2025-12-31', '2026-02-01'])
+  })
+
+  it('are whole, and open where no day is given', () => {
+    expect(dayBounds('2026-01-01', '2026-01-31')).toEqual({
+      from: '2026-01-01T00:00:00Z',
+      to: '2026-01-31T23:59:59.999999Z',
+    })
+    expect(dayBounds('', '2026-01-31')).toEqual({ to: '2026-01-31T23:59:59.999999Z' })
+    expect(dayBounds('', '')).toEqual({})
   })
 })

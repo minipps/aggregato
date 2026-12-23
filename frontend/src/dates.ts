@@ -1,4 +1,4 @@
-/** The day a log entry belongs under, as exactly as its source stated it. */
+/** Calendar days: the one a log entry belongs under, and the UTC ones the API counts by. */
 
 import type { LoggedPrecision } from '@/api/types'
 
@@ -8,6 +8,7 @@ export interface LoggedDay {
   label: string
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/
 
 function calendarDate(date: Date): string {
@@ -15,9 +16,23 @@ function calendarDate(date: Date): string {
   return [String(year).padStart(4, '0'), String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-')
 }
 
-function written(date: string, options: Intl.DateTimeFormatOptions): string {
+/** An ISO date in the viewer's own language. */
+export function writtenDate(date: string, options: Intl.DateTimeFormatOptions): string {
   // Midday in UTC, read in UTC: no time zone can move it to a neighbouring date.
   return new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
+}
+
+/** The UTC day `offset` days from now, as the statistics and the log's date filters see it. */
+export function utcDay(offset = 0, now = new Date()): string {
+  return new Date(now.getTime() + offset * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** The API's inclusive bounds for whole UTC days, either of them open when left empty. */
+export function dayBounds(from: string, to: string): { from?: string; to?: string } {
+  return {
+    ...(from === '' ? {} : { from: `${from}T00:00:00Z` }),
+    ...(to === '' ? {} : { to: `${to}T23:59:59.999999Z` }),
+  }
 }
 
 /**
@@ -32,7 +47,7 @@ export function loggedDay(at: string, precision: LoggedPrecision, now = new Date
   if (date === undefined || precision === 'unknown') return { key: 'unknown', label: 'Date unknown' }
   if (precision === 'year') return { key: date.slice(0, 4), label: date.slice(0, 4) }
   if (precision === 'month') {
-    return { key: date.slice(0, 7), label: written(date, { month: 'long', year: 'numeric' }) }
+    return { key: date.slice(0, 7), label: writtenDate(date, { month: 'long', year: 'numeric' }) }
   }
 
   const today = calendarDate(now)
@@ -42,7 +57,7 @@ export function loggedDay(at: string, precision: LoggedPrecision, now = new Date
   const thisYear = date.slice(0, 4) === today.slice(0, 4)
   return {
     key: date,
-    label: written(date, {
+    label: writtenDate(date, {
       weekday: 'long',
       day: 'numeric',
       month: 'long',

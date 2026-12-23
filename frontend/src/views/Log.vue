@@ -10,7 +10,9 @@ import EmptyState from '@/components/EmptyState.vue'
 import EntryList from '@/components/EntryList.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import PagedList from '@/components/PagedList.vue'
+import PartsSelect from '@/components/PartsSelect.vue'
 import TypeSelect from '@/components/TypeSelect.vue'
+import { dayBounds } from '@/dates'
 import { typeQuery, useAddressFilters } from '@/filters'
 import { ENTRY_KINDS } from '@/labels'
 import { useKeptPage } from '@/router/returning'
@@ -24,19 +26,18 @@ const ORDERS: Record<string, { label: string; query: EntryQuery }> = {
 }
 
 const { filters, active, clear } = useAddressFilters(
-  { q: '', type: '', provider: '', kind: '', from: '', to: '', sort: 'newest' },
+  { q: '', type: '', provider: '', kind: '', parts: '', from: '', to: '', sort: 'newest' },
   () => void feed.restart(),
 )
 
-/** `<input type="date">` yields a calendar date, and the API's bounds are inclusive moments. */
 function query(): EntryQuery {
   return {
     ...ORDERS[filters.sort]?.query,
     ...typeQuery(filters.type),
     ...(filters.provider === '' ? {} : { provider: filters.provider }),
     ...(filters.kind === '' ? {} : { kind: filters.kind as EntryKind }),
-    ...(filters.from === '' ? {} : { from: `${filters.from}T00:00:00Z` }),
-    ...(filters.to === '' ? {} : { to: `${filters.to}T23:59:59.999999Z` }),
+    ...(filters.parts === '' ? {} : { include_subunits: true }),
+    ...dayBounds(filters.from, filters.to),
     ...(filters.q === '' ? {} : { q: filters.q }),
   }
 }
@@ -75,6 +76,7 @@ const byDay = computed(() => filters.sort === 'newest' || filters.sort === 'olde
           <option v-for="(label, kind) in ENTRY_KINDS" :key="kind" :value="kind">{{ label }}</option>
         </select>
       </div>
+      <PartsSelect v-model="filters.parts" />
       <div class="field">
         <label for="filter-from">From</label>
         <input id="filter-from" v-model.lazy="filters.from" type="date" :max="filters.to" />

@@ -322,11 +322,19 @@ export interface StatsSummary {
   by_period: { period: string; count: number }[]
 }
 
+export interface StatsQuery {
+  period?: StatsPeriod
+  from?: string
+  to?: string
+  include_subunits?: boolean
+}
+
 export interface TopStat {
   id: string
   label: string
   count: number
   media_type?: MediaType | null
+  image?: string | null
 }
 
 export interface TopStats {
@@ -400,6 +408,21 @@ export interface SyncSnapshot {
   runs: SyncRun[]
 }
 
+/** What one provider reports as playing. It is not in the archive until it is logged. */
+export interface NowPlayingItem {
+  provider_id: string
+  changed_at: string
+  work: { media_type: MediaType; title: string; image: string | null }
+  credits: { creator_name: string; credited_as?: string | null }[]
+}
+
+/** Every message of the now-playing websocket: all of what plays, not a change to it. */
+export interface NowPlayingSnapshot {
+  type: 'snapshot'
+  generated_at: string
+  items: NowPlayingItem[]
+}
+
 export interface IngestFailure {
   id: number
   provider_id: string
@@ -447,6 +470,7 @@ export interface EntryQuery {
   from?: string
   to?: string
   score_min?: number
+  include_subunits?: boolean
   q?: string
   sort?: 'logged_at' | 'ingested_at' | 'score'
   order?: SortOrder

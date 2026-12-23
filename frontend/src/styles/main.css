@@ -281,18 +281,16 @@ a:hover {
   margin: 0;
 }
 
-/* Every tile is named the same way: a small, tracked label. The content under it is what the eye
-   should land on, so the name stays quiet. */
-.card > h2,
-.card__head h2,
+/* Every card is named the same way. The content under it is what the eye should land on, so the
+   name stays quiet. */
+.card h2,
 .metric-label {
   margin: 0;
   color: var(--text-label);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   line-height: 1.4;
-  text-transform: uppercase;
 }
 
 /* Tiles in a list whose heading is the item itself (a provider, a failure, a queue item). */
@@ -386,7 +384,6 @@ a:hover {
   font-size: 2.75rem;
   font-weight: 700;
   line-height: 1;
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
 }
 
