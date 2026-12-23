@@ -112,8 +112,8 @@ function check(event: Event): void {
   display: -webkit-box;
   overflow: hidden;
   color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 650;
+  font-size: var(--size-sm);
+  font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;

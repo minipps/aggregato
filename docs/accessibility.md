@@ -15,7 +15,8 @@ For changes to the interface:
   opened, submitted, and cancelled without losing the user's place.
 - Check form labels, validation errors, and updates announced through status messages.
 - Check text and control contrast against their actual backgrounds, including gradients and
-  hover/focus states; make sure meaning does not depend on color alone.
+  hover/focus states, in both the light and the dark theme (Settings, Appearance); make sure meaning
+  does not depend on color alone.
 - At 200% zoom and a narrow viewport, confirm navigation remains usable and tables and content can
   be read without clipped text.
 - Check that meaningful images have useful alternative text and decorative images are ignored.

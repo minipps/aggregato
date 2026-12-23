@@ -205,7 +205,7 @@ function update(name: string, field: JsonSchema, event: Event): void {
 .schema-form__optional,
 .schema-form__help {
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
   font-weight: 400;
 }
 

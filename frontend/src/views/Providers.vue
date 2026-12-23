@@ -168,7 +168,7 @@ function imported(id: string): void {
 
 .available h3 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--size-lg);
 }
 
 .available__types {

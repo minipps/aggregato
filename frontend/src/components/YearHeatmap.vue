@@ -173,7 +173,7 @@ function move(event: KeyboardEvent): void {
   align-self: end;
   padding-bottom: 0.3rem;
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--size-xs);
   line-height: 1;
   white-space: nowrap;
 }
@@ -192,7 +192,7 @@ function move(event: KeyboardEvent): void {
   padding-left: 3px;
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--size-xs);
   line-height: 1;
 }
 
@@ -235,7 +235,7 @@ a.square:focus-visible {
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 
 .year__scale {

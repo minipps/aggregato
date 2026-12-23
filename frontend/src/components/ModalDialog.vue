@@ -48,7 +48,7 @@ onBeforeUnmount(() => dialog.value?.close())
 }
 
 .modal::backdrop {
-  background: color-mix(in srgb, var(--ctp-crust) 70%, transparent);
+  background: var(--veil);
   backdrop-filter: blur(3px);
 }
 
@@ -69,7 +69,7 @@ onBeforeUnmount(() => dialog.value?.close())
 
 .modal h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--size-xl);
 }
 
 .modal :deep(p) {

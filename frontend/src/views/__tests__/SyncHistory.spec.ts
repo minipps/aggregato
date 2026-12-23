@@ -82,11 +82,12 @@ describe('sync history', () => {
       run,
       { ...run, id: 2, provider_id: 'letterboxd', status: 'partial', attempt: 2, error_message: 'The feed ended early.' },
       { ...run, id: 3, items_seen: 0, items_written: 0, items_failed: 0 },
+      { ...run, id: 4, items_seen: 5000, items_written: 1900, items_failed: 0 },
     )
     const { wrapper } = await open()
 
     expect(mocks.syncRuns).toHaveBeenCalledExactlyOnceWith({})
-    const [first, second, third] = wrapper.findAll('ol > li').map((row) => row.text())
+    const [first, second, third, fourth] = wrapper.findAll('ol > li').map((row) => row.text())
     expect(first).toContain('Spotify')
     expect(first).toContain('took 40 sec · 50 records, 3 written, 46 unchanged, 1 could not be stored')
     expect(second).toContain('attempt 2')
@@ -94,6 +95,7 @@ describe('sync history', () => {
     expect(second).toContain('50 records, 3 written, 1 could not be stored')
     expect(second).toContain('The feed ended early.')
     expect(third).toContain('Nothing new')
+    expect(fourth).toContain('5,000 records, 1,900 written, 3,100 unchanged')
   })
 
   it('keeps its filters in the address', async () => {

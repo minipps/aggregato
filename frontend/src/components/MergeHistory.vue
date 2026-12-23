@@ -50,7 +50,7 @@ async function undo(entry: MergeLogEntry): Promise<void> {
 
 <template>
   <section class="card" aria-labelledby="merge-history">
-    <h2 id="merge-history" class="card__title">History</h2>
+    <h2 id="merge-history">History</h2>
     <ErrorState v-if="log.error.value" :problem="log.error.value" retryable @retry="log.loadMore()" />
     <p v-else-if="log.done.value && !log.items.value.length" class="muted">
       Merges, splits, and decisions will be listed here, and can be undone.

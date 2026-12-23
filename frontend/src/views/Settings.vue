@@ -9,6 +9,7 @@ import { useRequest } from '@/api/useApi'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import { fileSize } from '@/labels'
+import { theme, type Theme } from '@/theme'
 
 type Days = 'success_run_retention_days' | 'failure_run_retention_days' | 'raw_payload_retention_days'
 
@@ -16,6 +17,12 @@ const KEPT: { name: Days; label: string }[] = [
   { name: 'success_run_retention_days', label: 'Syncs that succeeded' },
   { name: 'failure_run_retention_days', label: 'Syncs that failed' },
   { name: 'raw_payload_retention_days', label: 'Failed records, once stored' },
+]
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: '', label: 'Like this device' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
 ]
 
 const state = useRequest(async () => ({ ...(await archiveSettings()) }))
@@ -54,6 +61,17 @@ function save(settings: ArchiveSettings): Promise<void> {
 <template>
   <section>
     <header class="page-head"><h1>Settings</h1></header>
+
+    <fieldset class="card settings__theme">
+      <legend class="visually-hidden">Appearance</legend>
+      <h2 aria-hidden="true">Appearance</h2>
+      <div class="settings__choices">
+        <label v-for="choice in THEMES" :key="choice.value">
+          <input v-model="theme" type="radio" name="theme" :value="choice.value"> {{ choice.label }}
+        </label>
+      </div>
+      <p class="muted">For this browser only.</p>
+    </fieldset>
 
     <LoadingState v-if="state.loading.value" label="Loading settings…" />
     <ErrorState v-else-if="state.error.value" :problem="state.error.value" retryable @retry="state.reload()" />
@@ -137,15 +155,21 @@ function save(settings: ArchiveSettings): Promise<void> {
   gap: var(--gap);
 }
 
-fieldset {
+.settings__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+
+form fieldset {
   gap: var(--space-3);
   justify-items: stretch;
 }
 
-legend {
+form legend {
   margin-bottom: var(--space-3);
   color: var(--text-label);
-  font-size: 1rem;
+  font-size: var(--size-md);
 }
 
 .settings__days {

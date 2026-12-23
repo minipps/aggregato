@@ -115,7 +115,7 @@ function details(entry: Entry): string {
   margin: 0;
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
-  font-size: 1rem;
+  font-size: var(--size-md);
 }
 
 .entries {
@@ -162,7 +162,7 @@ function details(entry: Entry): string {
 }
 
 .entry__title {
-  font-weight: 650;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -175,7 +175,7 @@ function details(entry: Entry): string {
 .entry__details,
 .entry__when {
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 
 .entry__opinion {
@@ -184,7 +184,7 @@ function details(entry: Entry): string {
   align-items: center;
   gap: var(--space-2);
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: var(--size-sm);
 }
 
 .entry__opinion > :not(.rating) {
@@ -193,7 +193,7 @@ function details(entry: Entry): string {
 }
 
 .entry__opinion > .entry__liked:not(.rating) {
-  color: var(--ctp-red);
+  color: var(--liked);
 }
 
 .entry__details {

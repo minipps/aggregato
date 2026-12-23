@@ -111,20 +111,20 @@ const filtered = computed(() => active.value > 0 || filters.q !== '')
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 1.1rem;
+  font-size: var(--size-lg);
   font-weight: 700;
   text-transform: uppercase;
 }
 
 .creator__name {
   overflow: hidden;
-  font-weight: 650;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .creator__meta {
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 </style>

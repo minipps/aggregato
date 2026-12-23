@@ -57,7 +57,7 @@ function names(item: NowPlayingItem): string {
 }
 
 .playing__title {
-  font-size: 1.25rem;
+  font-size: var(--size-xl);
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;

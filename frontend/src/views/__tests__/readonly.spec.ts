@@ -34,6 +34,7 @@ vi.mock('@/api/client', () => ({
 
 import { readonlyAccess } from '@/api/session'
 import type { ArchiveSettings, IngestFailure } from '@/api/types'
+import { theme } from '@/theme'
 
 import IngestFailures from '../IngestFailures.vue'
 import Resolution from '../Resolution.vue'
@@ -169,6 +170,18 @@ describe('read-only access', () => {
 })
 
 describe('settings', () => {
+  it('lets a read-only visitor choose light or dark, which no other browser sees', async () => {
+    readonlyAccess.value = true
+    const wrapper = mount(Settings)
+    await wrapper.get('input[name="theme"][value="light"]').setValue()
+    expect(document.documentElement.dataset['theme']).toBe('light')
+    expect(mocks.updateArchiveSettings).not.toHaveBeenCalled()
+
+    theme.value = ''
+    await nextTick()
+    expect(wrapper.get<HTMLInputElement>('input[name="theme"][value=""]').element.checked).toBe(true)
+  })
+
   it('locks a server-disabled image cache and omits it when saving retention', async () => {
     readonlyAccess.value = false
     const disabledSettings = {

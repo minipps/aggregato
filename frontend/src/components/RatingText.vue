@@ -19,7 +19,7 @@ defineProps<{ rating: Rating }>()
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

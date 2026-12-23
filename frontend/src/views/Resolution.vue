@@ -184,7 +184,7 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
 .queue__from {
   margin-bottom: var(--space-2);
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 
 .queue__candidate {
@@ -204,7 +204,7 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--size-sm);
 }
 
 @media (hover: none) {

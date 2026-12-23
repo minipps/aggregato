@@ -74,7 +74,7 @@ function makers(work: Work): CreatorRef[] {
 }
 
 .work__title {
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -109,7 +109,7 @@ function makers(work: Work): CreatorRef[] {
   z-index: 1;
   width: fit-content;
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 
 .work__meta {
@@ -117,7 +117,7 @@ function makers(work: Work): CreatorRef[] {
   flex-wrap: wrap;
   gap: 0 var(--space-3);
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -134,7 +134,7 @@ function makers(work: Work): CreatorRef[] {
   .work__title,
   .work__by,
   .work__meta {
-    font-size: 0.85rem;
+    font-size: var(--size-sm);
   }
 }
 </style>

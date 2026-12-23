@@ -270,7 +270,7 @@ async function remove(entry: Entry): Promise<void> {
 }
 
 .hero__rating {
-  font-size: 1.35rem;
+  font-size: var(--size-xl);
 }
 
 .hero .hero__actions {
@@ -302,7 +302,7 @@ async function remove(entry: Entry): Promise<void> {
 
 .credits dt {
   color: var(--text-muted);
-  font-size: 0.875rem;
+  font-size: var(--size-sm);
 }
 
 .credits dd {
@@ -342,7 +342,7 @@ async function remove(entry: Entry): Promise<void> {
 
 .opinion__liked {
   display: flex;
-  color: var(--ctp-red);
+  color: var(--liked);
 }
 
 .opinion__text {

@@ -152,7 +152,7 @@ useOutside(header, close)
   position: sticky;
   top: 0;
   z-index: 2;
-  background: color-mix(in srgb, var(--ctp-mantle) 92%, transparent);
+  background: color-mix(in srgb, var(--inset) 92%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -213,8 +213,8 @@ nav > p {
   border-radius: var(--radius);
   background: none;
   color: var(--text-muted);
-  font-size: 0.9rem;
-  font-weight: 550;
+  font-size: var(--size-sm);
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -236,8 +236,8 @@ nav > p {
   padding: 0 0.35rem;
   border-radius: var(--radius-pill);
   background: var(--warn);
-  color: var(--ctp-crust);
-  font-size: 0.75rem;
+  color: var(--on-accent);
+  font-size: var(--size-xs);
   font-weight: 700;
   line-height: 1.3rem;
   text-align: center;
@@ -264,7 +264,7 @@ nav > p {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 35%);
+  box-shadow: var(--shadow);
 }
 
 .manage__links--open {
@@ -287,7 +287,7 @@ nav > p {
   margin: 0;
   padding: var(--space-1) var(--space-3);
   color: var(--danger);
-  font-size: 0.85rem;
+  font-size: var(--size-sm);
 }
 
 @media (max-width: 48rem) {
@@ -308,7 +308,7 @@ nav > p {
     padding: var(--space-3) var(--space-4) var(--space-6);
     overflow-y: auto;
     border-bottom: 1px solid var(--border-strong);
-    background: var(--ctp-mantle);
+    background: var(--inset);
   }
 
   .menu--open {
@@ -328,7 +328,7 @@ nav > p {
   .links a,
   .links button {
     min-height: 2.75rem;
-    font-size: 1rem;
+    font-size: var(--size-md);
   }
 
   .manage {
@@ -346,7 +346,7 @@ nav > p {
     margin: 0;
     padding: var(--space-1) var(--space-3);
     color: var(--text-muted);
-    font-size: 0.85rem;
+    font-size: var(--size-sm);
   }
 }
 </style>

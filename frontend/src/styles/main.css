@@ -1,10 +1,21 @@
-/* Shared design tokens, reset, dark palette, and Bento layout. */
+/* Shared design tokens, reset, and the pieces every page is built from. */
 
 :root {
-  color-scheme: dark;
+  /* Light or dark as the device is, unless the reader chose one; see src/theme.ts. */
+  color-scheme: light dark;
 
   --font-sans: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Seven sizes: notes and badges, supporting text, body, headings of a card, a dialog and a page,
+     and a single large number. */
+  --size-xs: 0.75rem;
+  --size-sm: 0.875rem;
+  --size-md: 1rem;
+  --size-lg: 1.125rem;
+  --size-xl: 1.25rem;
+  --size-2xl: 1.75rem;
+  --size-3xl: 2.75rem;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -22,61 +33,57 @@
   --radius-pill: 999px;
   --measure: 68ch;
 
-  /* Catppuccin Mocha */
-  --ctp-base: #1e1e2e;
-  --ctp-mantle: #181825;
-  --ctp-crust: #11111b;
-  --ctp-surface0: #313244;
-  --ctp-surface1: #45475a;
-  --ctp-surface2: #585b70;
-  --ctp-overlay1: #7f849c;
-  --ctp-subtext0: #a6adc8;
-  --ctp-subtext1: #bac2de;
-  --ctp-text: #cdd6f4;
-  --ctp-blue: #89b4fa;
-  --ctp-lavender: #b4befe;
-  --ctp-sapphire: #74c7ec;
-  --ctp-teal: #94e2d5;
-  --ctp-green: #a6e3a1;
-  --ctp-yellow: #f9e2af;
-  --ctp-peach: #fab387;
-  --ctp-red: #f38ba8;
-  --ctp-mauve: #cba6f7;
-  --ctp-pink: #f5c2e7;
+  /* Catppuccin Latte and Mocha. Latte's own accents are too pale to read as text, so the light
+     ones are darker shades of them. */
+  --bg: light-dark(#eff1f5, #11111b);
+  --surface: light-dark(#fff, #1e1e2e);
+  --surface-raised: light-dark(#e6e9ef, #313244);
+  --surface-hover: light-dark(#dce0e8, #45475a);
+  /* Fields, notes and code: a step below the card they are on. */
+  --inset: light-dark(#f7f8fa, #181825);
+  --border: light-dark(#dce0e8, #2d2d40);
+  --border-strong: light-dark(#bcc0cc, #45475a);
+  --text: light-dark(#40435a, #cdd6f4);
+  --text-label: light-dark(#4c4f69, #bac2de);
+  --text-muted: light-dark(#5c5f77, #a6adc8);
+  --accent: light-dark(#1755d4, #89b4fa);
+  --accent-hover: light-dark(#1246b0, #b4befe);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --on-accent: light-dark(#fff, #11111b);
+  --ok: light-dark(#286a1b, #a6e3a1);
+  --warn: light-dark(#7f4c00, #f9e2af);
+  --danger: light-dark(#b80d32, #f38ba8);
+  --focus: light-dark(#1755d4, #b4befe);
+  --veil: light-dark(rgb(64 67 90 / 45%), rgb(17 17 27 / 70%));
+  --shadow: 0 1rem 2.5rem light-dark(rgb(64 67 90 / 22%), rgb(0 0 0 / 35%));
 
   /* One colour for each media type, for its icon and for missing artwork. */
-  --type-film: var(--ctp-peach);
-  --type-tv: var(--ctp-sapphire);
-  --type-anime: var(--ctp-pink);
-  --type-book: var(--ctp-teal);
-  --type-comic: var(--ctp-yellow);
-  --type-manga: var(--ctp-red);
-  --type-album: var(--ctp-lavender);
-  --type-track: var(--ctp-mauve);
-  --type-game: var(--ctp-green);
-  --type-other: var(--ctp-overlay1);
-  --rating: var(--ctp-yellow);
-
-  --bg: var(--ctp-crust);
-  --surface: var(--ctp-base);
-  --surface-raised: var(--ctp-surface0);
-  --border: color-mix(in srgb, var(--ctp-surface0) 80%, var(--ctp-base));
-  --border-strong: var(--ctp-surface1);
-  --text: var(--ctp-text);
-  --text-muted: var(--ctp-subtext0);
-  --text-label: var(--ctp-subtext1);
-  --accent: var(--ctp-blue);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--ctp-base));
-  --ok: var(--ctp-green);
-  --warn: var(--ctp-yellow);
-  --danger: var(--ctp-red);
-  --focus: var(--ctp-lavender);
+  --type-film: light-dark(#c94a08, #fab387);
+  --type-tv: light-dark(#16809a, #74c7ec);
+  --type-anime: light-dark(#c03f97, #f5c2e7);
+  --type-book: light-dark(#147b81, #94e2d5);
+  --type-comic: light-dark(#9a6400, #f9e2af);
+  --type-manga: light-dark(#d20f39, #f38ba8);
+  --type-album: light-dark(#5468d8, #b4befe);
+  --type-track: light-dark(#8839ef, #cba6f7);
+  --type-game: light-dark(#338422, #a6e3a1);
+  --type-other: light-dark(#6c6f85, #7f849c);
+  --rating: light-dark(#a86a00, #f9e2af);
+  --liked: light-dark(#d20f39, #f38ba8);
 
   --ease: cubic-bezier(0.16, 0.84, 0.44, 1);
   --fast: 150ms;
 
   accent-color: var(--accent);
-  scrollbar-color: var(--ctp-surface1) transparent;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 *,
@@ -88,7 +95,7 @@
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: var(--size-md);
   line-height: 1.55;
   background: var(--bg);
   color: var(--text);
@@ -98,11 +105,8 @@ body {
 
 ::selection {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--ctp-text);
+  color: var(--text);
 }
-
-.link-button { min-height: 0; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; font: inherit; text-align: left; }
-.link-button:hover:not(:disabled) { background: none; color: var(--accent); }
 
 /* ---------- Shell ---------- */
 
@@ -127,10 +131,6 @@ main > section {
   gap: var(--gap);
 }
 
-.bento > * {
-  margin: 0;
-}
-
 h1,
 h2,
 h3 {
@@ -141,17 +141,17 @@ h3 {
 }
 
 h1 {
-  font-size: 1.75rem;
+  font-size: var(--size-2xl);
   font-weight: 700;
   letter-spacing: -0.025em;
 }
 
 h2 {
-  font-size: 1.125rem;
+  font-size: var(--size-lg);
 }
 
 h3 {
-  font-size: 0.95rem;
+  font-size: var(--size-sm);
 }
 
 p {
@@ -201,60 +201,6 @@ a:hover {
   margin: 0;
 }
 
-/* ---------- Bento grid ---------- */
-
-.bento {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--gap);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.span-2 {
-  grid-column: span 2;
-}
-
-.span-3 {
-  grid-column: span 3;
-}
-
-.span-4 {
-  grid-column: span 4;
-}
-
-.tall {
-  grid-row: span 2;
-}
-
-@media (max-width: 64rem) {
-  .bento {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .span-3,
-  .span-4 {
-    grid-column: span 2;
-  }
-}
-
-@media (max-width: 40rem) {
-  .bento {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .span-2,
-  .span-3,
-  .span-4 {
-    grid-column: span 1;
-  }
-
-  .tall {
-    grid-row: span 1;
-  }
-}
-
 /* ---------- Card ---------- */
 
 /* Cards are containers, not controls: they do not move or light up under the pointer. Feedback
@@ -280,105 +226,18 @@ a:hover {
 
 /* Every card is named the same way. The content under it is what the eye should land on, so the
    name stays quiet. */
-.card h2,
-.metric-label {
+.card h2 {
   margin: 0;
   color: var(--text-label);
-  font-size: 1rem;
-  font-weight: 650;
+  font-size: var(--size-md);
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.4;
 }
 
-/* Tiles in a list whose heading is the item itself (a provider, a failure, a queue item). */
-.card .card__title {
-  margin: 0;
-  color: var(--text);
-  font-size: 1.05rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  text-transform: none;
-}
-
-/* The tile that names the screen: a flat tint of the accent, so it reads first without glowing. */
-.card--accent {
-  background: color-mix(in srgb, var(--accent) 9%, var(--ctp-base));
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-.card--accent p {
-  color: var(--ctp-subtext1);
-}
-
-.card--accent .card__head h1,
-.card--accent .card__head h2 {
-  color: var(--text);
-  font-size: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  text-transform: none;
-}
-
-/* A tile carrying the screen's main data gets the stronger edge, not a different surface. */
-.card--feature {
-  border-color: var(--border-strong);
-}
-
-.card--scroll {
-  overflow-y: auto;
-  max-height: 34rem;
-}
-
-.card__icon {
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.card__icon svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.card--accent .card__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--ctp-crust);
-}
-
-.card--accent .card__icon svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.card__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  flex-wrap: wrap;
-}
-
-.card__head h1,
-.card__head h2,
-.card__head h3 {
-  margin: 0;
-}
-
-/* A single number is the whole point of a 1×1 tile: label on top, figure anchored to the floor. */
-.card:has(> .metric) {
-  justify-content: space-between;
-}
-
 .metric {
   margin: 0;
-  font-size: 2.75rem;
+  font-size: var(--size-3xl);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.04em;
@@ -393,7 +252,7 @@ textarea {
   font: inherit;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  background: var(--ctp-mantle);
+  background: var(--inset);
   color: var(--text);
   padding: var(--space-2) var(--space-3);
   transition:
@@ -412,13 +271,13 @@ select {
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--ctp-overlay1);
+  color: var(--text-muted);
 }
 
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: var(--ctp-surface2);
+  border-color: var(--text-muted);
 }
 
 input:focus-visible,
@@ -457,14 +316,14 @@ button {
   min-height: 2.25rem;
   padding: 0.4rem 0.9rem;
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--size-sm);
   font-weight: 600;
   border-color: transparent;
   background: var(--surface-raised);
 }
 
 button:hover:not(:disabled) {
-  background: var(--ctp-surface1);
+  background: var(--surface-hover);
 }
 
 button:active:not(:disabled) {
@@ -475,12 +334,12 @@ button:active:not(:disabled) {
 button[type='submit'],
 button.primary {
   background: var(--accent);
-  color: var(--ctp-crust);
+  color: var(--on-accent);
 }
 
 button[type='submit']:hover:not(:disabled),
 button.primary:hover:not(:disabled) {
-  background: var(--ctp-lavender);
+  background: var(--accent-hover);
 }
 
 button:disabled {
@@ -507,8 +366,8 @@ fieldset {
 legend {
   padding: 0;
   color: var(--text-muted);
-  font-size: 0.875rem;
-  font-weight: 650;
+  font-size: var(--size-sm);
+  font-weight: 600;
 }
 
 .actions {
@@ -533,7 +392,7 @@ legend {
 }
 
 .field > label {
-  font-size: 0.8rem;
+  font-size: var(--size-sm);
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -544,7 +403,7 @@ progress {
   border: 0;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background: var(--ctp-surface0);
+  background: var(--surface-raised);
   color: var(--accent);
 }
 
@@ -554,7 +413,7 @@ progress::-webkit-progress-bar {
 
 /* No total to measure against: a band that moves says that it goes on. */
 progress:indeterminate {
-  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 / 40% 100% no-repeat var(--ctp-surface0);
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 / 40% 100% no-repeat var(--surface-raised);
   animation: progress-slide 1.6s ease-in-out infinite alternate;
 }
 
@@ -608,10 +467,8 @@ td:first-child {
 
 thead th {
   color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: var(--size-sm);
+  font-weight: 600;
 }
 
 tbody th {
@@ -689,8 +546,8 @@ tbody tr:last-child td {
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 0.75rem;
-  font-weight: 650;
+  font-size: var(--size-xs);
+  font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
 }
@@ -710,17 +567,17 @@ tbody tr:last-child td {
 }
 
 .badge--warn {
-  background: color-mix(in srgb, var(--warn) 16%, var(--ctp-base));
+  background: color-mix(in srgb, var(--warn) 16%, var(--surface));
   color: var(--warn);
 }
 
 .badge--ok {
-  background: color-mix(in srgb, var(--ok) 16%, var(--ctp-base));
+  background: color-mix(in srgb, var(--ok) 16%, var(--surface));
   color: var(--ok);
 }
 
 .badge--danger {
-  background: color-mix(in srgb, var(--danger) 16%, var(--ctp-base));
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
   color: var(--danger);
 }
 
@@ -729,7 +586,7 @@ tbody tr:last-child td {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--ctp-mantle);
+  background: var(--inset);
 }
 
 .note p {
@@ -742,20 +599,20 @@ tbody tr:last-child td {
 
 .note--warn {
   border-color: color-mix(in srgb, var(--warn) 25%, transparent);
-  background: color-mix(in srgb, var(--warn) 8%, var(--ctp-base));
-  color: var(--ctp-yellow);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  color: var(--warn);
 }
 
 .note--danger {
   border-color: color-mix(in srgb, var(--danger) 28%, transparent);
-  background: color-mix(in srgb, var(--danger) 9%, var(--ctp-base));
-  color: var(--ctp-red);
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+  color: var(--danger);
 }
 
 .note--ok {
   border-color: color-mix(in srgb, var(--ok) 25%, transparent);
-  background: color-mix(in srgb, var(--ok) 8%, var(--ctp-base));
-  color: var(--ctp-green);
+  background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+  color: var(--ok);
 }
 
 :is(.note--warn, .note--danger, .note--ok) a {
@@ -776,7 +633,7 @@ tbody tr:last-child td {
 details summary {
   cursor: pointer;
   color: var(--accent);
-  font-weight: 550;
+  font-weight: 600;
 }
 
 pre {
@@ -785,9 +642,9 @@ pre {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--ctp-mantle);
+  background: var(--inset);
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: var(--size-sm);
   line-height: 1.6;
 }
 

@@ -50,7 +50,7 @@ const highest = computed(() => Math.max(1, ...props.columns.map(({ count }) => c
   gap: var(--space-1);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--size-sm);
   text-align: center;
   text-decoration: none;
 }

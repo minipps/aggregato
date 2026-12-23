@@ -98,7 +98,7 @@ async function retry(id: number): Promise<void> {
 }
 
 .failure h2 .muted {
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .failure p {

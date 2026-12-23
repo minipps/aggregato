@@ -61,7 +61,7 @@ function choose(event: Event): void {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 1rem 2rem color-mix(in srgb, var(--ctp-crust) 60%, transparent);
+  box-shadow: var(--shadow);
 }
 
 .more__list > :slotted(*) {
@@ -70,7 +70,7 @@ function choose(event: Event): void {
   border-radius: var(--radius-sm);
   background: none;
   color: var(--text);
-  font-size: 0.95rem;
+  font-size: var(--size-sm);
   font-weight: 600;
   text-align: left;
   text-decoration: none;

@@ -106,7 +106,7 @@ h3 {
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--size-lg);
 }
 
 .provider__error {
@@ -124,7 +124,7 @@ h3 {
 
 small {
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--size-sm);
   font-weight: 400;
 }
 

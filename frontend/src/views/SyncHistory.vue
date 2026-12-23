@@ -61,8 +61,8 @@ function summary(run: SyncRun): string {
   const unchanged = run.items_seen - run.items_written - run.items_failed
   return [
     counted(run.items_seen, 'record'),
-    `${run.items_written} written`,
-    run.status === 'success' && unchanged > 0 ? `${unchanged} unchanged` : '',
+    `${run.items_written.toLocaleString()} written`,
+    run.status === 'success' && unchanged > 0 ? `${unchanged.toLocaleString()} unchanged` : '',
     run.items_failed > 0 ? `${run.items_failed} could not be stored` : '',
   ].filter(Boolean).join(', ')
 }
@@ -183,7 +183,7 @@ function diagnosticsOf(run: SyncRun): SyncRunDiagnostics | undefined {
 }
 
 .run h2 .muted {
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .run p {
