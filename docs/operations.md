@@ -68,8 +68,9 @@ revision whose file is not in the running image — usually a revision that was 
 deleted or renumbered in the checkout. Nothing is wrong with the data. Restore the missing revision
 file, matching that id, and restart. Do not "fix" it by stamping the database backwards. A failed
 migration can leave another timestamped pre-migration backup on each restart while work is still
-pending. A container left crash-looping can therefore fill `/data`; once it is healthy, review and
-remove surplus copies yourself, keeping a backup from before the migration.
+pending. A scheduler that keeps failing is restarted less and less often, up to five minutes apart,
+but it can still fill `/data` if left alone, and so can a container that restarts as a whole. Once it
+is healthy, review and remove surplus copies yourself, keeping a backup from before the migration.
 
 **A migration applied cleanly but rows are missing.** The likeliest cause on SQLite is a table
 rebuild that cascaded into child tables ([migration rules](data-model.md#migrations)). Roll back to
