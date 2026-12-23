@@ -33,7 +33,7 @@ from aggregato.db.upsert import upsert_stmt
 from aggregato.domain.enums import Confidence, IngestStage
 from aggregato.domain.families import family_of
 from aggregato.domain.identifiers import canonicalize_identifier
-from aggregato.domain.models import NormalizedBatch, RawRecord
+from aggregato.domain.models import NormalizedBatch, NormalizedWork, RawRecord
 from aggregato.domain.ratings import RatingScale, normalize_rating
 from aggregato.domain.subject_ref import SubjectRef, validate_subject_ref
 from aggregato.images.cache import register_source_on_connection
@@ -263,36 +263,14 @@ async def _write_one(
         else await resolve_work(conn, batch, now=ctx.now)
     )
     work_id = resolution.work_id
-    if existing_work_id is not None:
-        # A provider correcting its own existing item may update the canonical title. A new
-        # provider's assertion must remain a provider-item title, otherwise a second source would
-        # silently overwrite the archive's established canonical name.
-        work_values: dict[str, object] = {
-            "title": batch.work.title,
-            "sort_title": sort_title_for(batch.work.title),
-            "updated_at": ctx.now,
-        }
-        if batch.work.original_title is not None:
-            work_values["original_title"] = batch.work.original_title
-        if batch.work.release_year is not None:
-            work_values["release_year"] = batch.work.release_year
-        if batch.work.sequence_number is not None:
-            work_values["sequence_number"] = batch.work.sequence_number
-        if batch.work.image_url is not None:
-            work_values["image_url"] = batch.work.image_url
-        if batch.work.metadata:
-            work_values["metadata"] = batch.work.metadata
-        await conn.execute(update(works).where(works.c.id == work_id).values(work_values))
     item_id = await _upsert_provider_item(conn, ctx, raw, batch, work_id)
-    if batch.work.image_url:
-        # Backfill artwork onto a work this run did not create: a matched, manually linked, or
-        # pre-artwork-support work carries NULL forever otherwise. Only when NULL — an existing
-        # URL is another provider's stated payload, and resync must not churn it.
+    if resolution.created:
         await conn.execute(
-            update(works)
-            .where(works.c.id == work_id, works.c.image_url.is_(None))
-            .values(image_url=batch.work.image_url, updated_at=ctx.now)
+            update(works).where(works.c.id == work_id).values(canonical_item_id=item_id)
         )
+    else:
+        await _update_canonical_fields(conn, ctx, work_id, item_id, batch.work)
+    if batch.work.image_url:
         await register_source_on_connection(conn, batch.work.image_url)
     await queue_work_ambiguity(
         conn,
@@ -370,6 +348,50 @@ async def _write_one(
                 f"{item_id}:{position}",
                 opinion.review_text,
             )
+
+
+#: The canonical fields an item may leave unstated, and which another item may then fill.
+_OPTIONAL_WORK_FIELDS = (
+    "original_title",
+    "release_year",
+    "sequence_number",
+    "image_url",
+    "metadata",
+)
+
+
+async def _update_canonical_fields(
+    conn: AsyncConnection,
+    ctx: WriteContext,
+    work_id: uuid.UUID,
+    item_id: int,
+    stated: NormalizedWork,
+) -> None:
+    """Apply what one item says about a work, without letting items overwrite each other.
+
+    The item that created the work corrects any field it states. Every other item, from whichever
+    provider, only fills a blank: otherwise two sources sharing a work take turns renaming it on
+    each resync, and one the operator merged in replaces the title they kept. The other items' own
+    wording stays on ``provider_items.title_as_given``. A work that already agrees is not written.
+    """
+    row = (await conn.execute(select(works).where(works.c.id == work_id))).one()
+    owns = row.canonical_item_id == item_id
+    changes: dict[str, object] = {}
+    if owns and row.title != stated.title:
+        changes["title"] = stated.title
+        changes["sort_title"] = sort_title_for(stated.title)
+    for name in _OPTIONAL_WORK_FIELDS:
+        value = getattr(stated, name)
+        current = getattr(row, name)
+        # An empty mapping is as unstated as None: metadata is NOT NULL and defaults to ``{}``.
+        if value in (None, {}) or value == current:
+            continue
+        if owns or current in (None, {}):
+            changes[name] = value
+    if changes:
+        await conn.execute(
+            update(works).where(works.c.id == work_id).values(**changes, updated_at=ctx.now)
+        )
 
 
 async def _retire_replay_derivatives(
