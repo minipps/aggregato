@@ -93,7 +93,7 @@ async function undo(): Promise<void> {
             </span>
             <h1>{{ detail.data.value.name }}</h1>
           </div>
-          <p>{{ detail.data.value.kind }} · {{ detail.data.value.logged_count ?? 0 }} logged works</p>
+          <p>{{ detail.data.value.kind }} · {{ detail.data.value.logged_count ?? 0 }} logged</p>
         </section>
 
         <section v-if="readonlyAccess === false" class="card span-2" aria-labelledby="identity-heading">

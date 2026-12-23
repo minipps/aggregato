@@ -234,7 +234,7 @@ paths:
       parameters:
         - { name: kind, in: query, schema: { type: string, enum: [person, group, studio, imprint, unknown] } }
         - { name: role, in: query, schema: { $ref: "#/components/schemas/Role" } }
-        - { name: q, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: "Part of any name the creator is credited under, ignoring case, accents, and a leading article." }
         - $ref: "#/components/parameters/mediaType"
         - $ref: "#/components/parameters/mediaFamily"
         - $ref: "#/components/parameters/limit"
@@ -1004,7 +1004,7 @@ components:
         image: { type: string, nullable: true }
         families: { type: array, items: { $ref: "#/components/schemas/MediaFamily" } }
         credit_count: { type: integer }
-        logged_count: { type: integer }
+        logged_count: { type: integer, description: Whole-work logged events on works crediting this creator, each counted once. }
 
     CreatorDetail:
       allOf:
