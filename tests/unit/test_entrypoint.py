@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -40,6 +42,53 @@ def test_deployment_examples_expose_quota_and_proxy_settings() -> None:
     ):
         assert setting in env_example
         assert setting in compose
+
+
+def _run_entrypoint(tmp_path: Path, worker: str, *, seconds: int) -> list[str]:
+    """Run the entrypoint on a simulated clock, with ``worker`` as the scheduler's script.
+
+    ``sleep`` moves the clock instead of waiting, and stops the container after ``seconds`` of it.
+    """
+    commands = {
+        "date": 'cat "$STATE/clock"',
+        "sleep": 'echo $(($(cat "$STATE/clock") + $1)) > "$STATE/clock"\n'
+        f'[ "$(cat "$STATE/clock")" -lt {seconds} ] || kill -TERM $PPID',
+        "uvicorn": "exec tail -f /dev/null",
+        "python": 'starts=$(($(cat "$STATE/starts") + 1)); echo $starts > "$STATE/starts"\n'
+        + worker,
+    }
+    for name, script in commands.items():
+        command = tmp_path / name
+        command.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        command.chmod(0o755)
+    (tmp_path / "clock").write_text("0\n", encoding="utf-8")
+    (tmp_path / "starts").write_text("0\n", encoding="utf-8")
+    finished = subprocess.run(  # noqa: S603 - our own script
+        ["/bin/sh", str(Path(__file__).parents[2] / "docker" / "entrypoint.sh")],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "STATE": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return [line for line in finished.stderr.splitlines() if line.startswith("scheduler")]
+
+
+def test_a_scheduler_that_keeps_failing_is_restarted_less_and_less_often(tmp_path: Path) -> None:
+    messages = _run_entrypoint(tmp_path, "exit 1", seconds=1000)
+
+    delays = [5, 10, 20, 40, 80, 160, 300, 300]
+    assert messages[:8] == [f"scheduler exited; restarting in {delay}s" for delay in delays]
+
+
+def test_a_scheduler_that_had_been_working_is_restarted_promptly(tmp_path: Path) -> None:
+    third_start_works = (
+        '[ $starts = 3 ] || exit 1\nuntil [ "$(cat "$STATE/clock")" -gt 400 ]; do :; done\nexit 1'
+    )
+    messages = _run_entrypoint(tmp_path, third_start_works, seconds=430)
+
+    delays = [5, 10, 5, 10]
+    assert messages[:4] == [f"scheduler exited; restarting in {delay}s" for delay in delays]
 
 
 def test_compose_always_runs_a_frontend_and_dev_selects_hot_reload_target() -> None:

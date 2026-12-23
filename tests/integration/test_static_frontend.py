@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx2
 
 from aggregato.config import load_config
-from aggregato.main import create_app
+from aggregato.main import _CONTENT_POLICY, create_app
 
 TOKEN = "static-test-token"
 
@@ -41,6 +41,8 @@ async def test_spa_serves_assets_but_cannot_escape_its_root(tmp_path: Path) -> N
         symlink = await client.get("/escape.txt")
         asset_symlink = await client.get("/assets/escape.js")
         missing_api = await client.get("/api/v1/missing")
+        missing_asset = await client.get("/assets/removed.js")
+        reference = await client.get("/api/v1/docs")
 
     assert asset.status_code == 200 and asset.text == "asset"
     assert spa_route.status_code == 200 and "<main>SPA</main>" in spa_route.text
@@ -49,3 +51,22 @@ async def test_spa_serves_assets_but_cannot_escape_its_root(tmp_path: Path) -> N
     assert asset_symlink.status_code == 404
     assert missing_api.status_code == 404
     assert all("outside secret" not in response.text for response in (traversal, symlink))
+
+    # An asset is named after its content; the page that names it changes with every release.
+    assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert spa_route.headers["cache-control"] == "no-cache"
+    assert missing_asset.status_code == 404
+    assert missing_asset.headers["cache-control"] == "no-cache"
+    for response in (asset, spa_route, missing_api):
+        assert "unsafe-inline" not in response.headers["content-security-policy"]
+        assert "https:" not in response.headers["content-security-policy"]
+    assert reference.status_code == 200
+    assert (
+        "script-src 'self' 'unsafe-inline' https:" in reference.headers["content-security-policy"]
+    )
+
+
+def test_nginx_sends_the_same_page_policy_as_the_api() -> None:
+    """Compose serves the page from nginx, everything else serves it from the API."""
+    nginx = (Path(__file__).parents[2] / "docker" / "nginx.conf").read_text(encoding="utf-8")
+    assert f'Content-Security-Policy "{_CONTENT_POLICY.format(docs="")}"' in nginx
