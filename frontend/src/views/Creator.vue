@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { creator, mergeCreator, splitCreator, toProblem, undoMerge } from '@/api/client'
+import { providerName } from '@/api/providerNames'
 import { readonlyAccess } from '@/api/session'
 import type { Problem } from '@/api/types'
 import ErrorState from '@/components/ErrorState.vue'
@@ -10,11 +11,13 @@ import LoadingState from '@/components/LoadingState.vue'
 import MergeDialog from '@/components/MergeDialog.vue'
 import SplitDialog from '@/components/SplitDialog.vue'
 import { useRequest } from '@/api/useApi'
+import { CONFIDENCES, sentence } from '@/labels'
+import { showTitle } from '@/router/title'
 
 const route = useRoute()
 const id = computed(() => String(route.params['id'] ?? ''))
 const detail = useRequest(() => creator(id.value))
-watch(id, () => void detail.reload())
+watch(detail.data, (found) => { if (found) showTitle(found.name) })
 const merging = ref(false)
 const splitting = ref(false)
 const notice = ref('')
@@ -93,7 +96,7 @@ async function undo(): Promise<void> {
             </span>
             <h1>{{ detail.data.value.name }}</h1>
           </div>
-          <p>{{ detail.data.value.kind }} · {{ detail.data.value.logged_count ?? 0 }} logged</p>
+          <p>{{ sentence(detail.data.value.kind) }} · {{ detail.data.value.logged_count ?? 0 }} logged</p>
         </section>
 
         <section v-if="readonlyAccess === false" class="card span-2" aria-labelledby="identity-heading">
@@ -130,11 +133,11 @@ async function undo(): Promise<void> {
           :key="role"
           class="card span-2"
         >
-          <h2>{{ role }}</h2>
+          <h2>{{ sentence(String(role)) }}</h2>
           <ul class="plain">
             <li v-for="credit in roleCredits" :key="credit.id">
-              {{ credit.source }} ·
-              <span class="muted">linked by {{ credit.link_confidence }}</span>
+              {{ providerName(credit.source) }} ·
+              <span class="muted">linked {{ CONFIDENCES[credit.link_confidence] }}</span>
             </li>
           </ul>
         </section>

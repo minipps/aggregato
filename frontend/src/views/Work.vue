@@ -11,6 +11,7 @@ import { useRoute } from 'vue-router'
 
 import { deleteEntry, mergeWork, toProblem, undoMerge, work } from '@/api/client'
 import { thumbnail } from '@/api/images'
+import { providerName } from '@/api/providerNames'
 import { readonlyAccess } from '@/api/session'
 import type { Entry, Problem, Rating } from '@/api/types'
 import { useRequest } from '@/api/useApi'
@@ -20,12 +21,14 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LoggedAt from '@/components/LoggedAt.vue'
 import MergeDialog from '@/components/MergeDialog.vue'
+import { CONFIDENCES, ENTRY_KINDS, MEDIA_TYPES, sentence } from '@/labels'
+import { showTitle } from '@/router/title'
 
 const route = useRoute()
 const workId = computed(() => String(route.params['id'] ?? ''))
 
 const detail = useRequest(() => work(workId.value))
-watch(workId, () => void detail.reload())
+watch(detail.data, (found) => { if (found) showTitle(found.title) })
 const merging = ref(false)
 const notice = ref('')
 const undoId = ref<number | undefined>()
@@ -69,7 +72,7 @@ async function undo(): Promise<void> {
 
 async function removeEntry(entry: Entry): Promise<void> {
   if (busy.value || readonlyAccess.value !== false) return
-  const question = `Delete this ${entry.kind} from ${entry.provider_id}? Its rating and review go too `
+  const question = `Delete this entry (${ENTRY_KINDS[entry.kind]}) from ${providerName(entry.provider_id)}? Its rating and review go too `
     + 'when it is the only entry of that record. A resync will not bring it back.'
   if (!window.confirm(question)) return
   busy.value = true
@@ -123,8 +126,7 @@ function ratingText(rating: Rating | null | undefined): string {
           <div class="work-hero__text">
             <h1>{{ detail.data.value.title }}</h1>
             <p class="work-hero__meta">
-              <span class="badge badge--accent">{{ detail.data.value.media_type }}</span>
-              <span class="badge">{{ detail.data.value.media_family }}</span>
+              <span class="badge badge--accent">{{ MEDIA_TYPES[detail.data.value.media_type].one }}</span>
               <span v-if="detail.data.value.release_year" class="badge">{{ detail.data.value.release_year }}</span>
             </p>
             <p v-if="detail.data.value.original_title" class="muted">
@@ -184,7 +186,7 @@ function ratingText(rating: Rating | null | undefined): string {
         </p>
         <template v-if="detail.data.value.opinions?.length">
           <article v-for="opinion in detail.data.value.opinions" :key="opinion.id" class="subsection opinion">
-            <h3>{{ opinion.provider_id }}</h3>
+            <h3>{{ providerName(opinion.provider_id) }}</h3>
             <dl class="pairs">
               <dt>Rating</dt>
               <dd>{{ ratingText(opinion.rating) }}</dd>
@@ -220,9 +222,9 @@ function ratingText(rating: Rating | null | undefined): string {
         <ul v-if="detail.data.value.credits?.length" class="plain">
           <li v-for="credit in detail.data.value.credits" :key="credit.id">
             <strong>{{ credit.creator_name ?? credit.creator_id }}</strong>
-            — {{ credit.role }}
+            — {{ sentence(credit.role) }}
             <span v-if="credit.credited_as" class="muted">(as {{ credit.credited_as }})</span>
-            <span class="muted"> · linked by {{ credit.link_confidence }}</span>
+            <span class="muted"> · linked {{ CONFIDENCES[credit.link_confidence] }}</span>
           </li>
         </ul>
         <EmptyState v-else title="No credits" detail="No provider supplied credits for this work." />
@@ -246,8 +248,8 @@ function ratingText(rating: Rating | null | undefined): string {
               <tr v-for="id in detail.data.value.external_ids" :key="`${id.namespace}:${id.value}`">
                 <td>{{ id.namespace }}</td>
                 <td class="mono">{{ id.value }}</td>
-                <td>{{ id.source }}</td>
-                <td>{{ id.confidence }}</td>
+                <td>{{ providerName(id.source) }}</td>
+                <td>{{ sentence(id.confidence) }}</td>
               </tr>
             </tbody>
           </table>

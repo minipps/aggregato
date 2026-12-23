@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ entries: vi.fn() }))
 
 vi.mock('@/api/client', () => ({ entries: mocks.entries }))
 
-import Media from '../Media.vue'
+import Library from "../Library.vue"
 
 const types: MediaType[] = [
   'anime',
@@ -46,7 +46,7 @@ describe('Media gallery', () => {
       next: vi.fn().mockResolvedValue({ items: covers(query.media_type ?? 'other'), done: true }),
     }))
 
-    const wrapper = mount(Media, {
+    const wrapper = mount(Library, {
       global: { stubs: { LoggedAt: true, RouterLink: { template: '<a><slot /></a>' } } },
     })
     await flushPromises()
@@ -68,7 +68,7 @@ describe('Media gallery', () => {
       }),
     }))
 
-    const wrapper = mount(Media, {
+    const wrapper = mount(Library, {
       global: { stubs: { LoggedAt: true, RouterLink: { template: '<a><slot /></a>' } } },
     })
     await flushPromises()

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 
+import { refreshAttention } from '@/api/attention'
 import { decideResolution, resolutionQueue, toProblem, undoMerge } from '@/api/client'
 import { readonlyAccess } from '@/api/session'
 import type { Problem, ResolutionItem } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
-import LoadingState from '@/components/LoadingState.vue'
 import MergeHistory from '@/components/MergeHistory.vue'
+import PagedList from '@/components/PagedList.vue'
 import { usePaged } from '@/api/useApi'
 
 const queue = usePaged(() => resolutionQueue())
@@ -28,6 +29,7 @@ async function change(action: () => Promise<void>): Promise<void> {
   failure.value = undefined
   try {
     await action()
+    void refreshAttention()
   } catch (caught) {
     failure.value = toProblem(caught)
   } finally {
@@ -83,7 +85,7 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
               <path d="M8 7h8m0 0-3-3m3 3-3 3M16 17H8m0 0 3-3m-3 3 3 3" />
             </svg>
           </span>
-          <h1>Resolution queue</h1>
+          <h1>Matches to review</h1>
         </div>
         <p>↑/↓ or j/k selects an item<template v-if="readonlyAccess === false"> · 1–9 links a candidate · c creates · i ignores</template></p>
       </section>
@@ -104,37 +106,36 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
 
     <ErrorState v-if="failure" :problem="failure" />
 
-    <LoadingState v-if="queue.loading.value" label="Loading resolution queue…" />
-    <ErrorState v-else-if="queue.error.value" :problem="queue.error.value" retryable @retry="queue.loadMore()" />
-    <EmptyState v-else-if="!queue.items.value.length" title="Queue clear" detail="There are no identity decisions waiting for you." />
-    <template v-else>
-      <ol class="bento queue">
-        <li
-          v-for="(item, index) in queue.items.value"
-          :key="item.id"
-          :class="['card', 'span-2', index === active ? 'active' : '']"
-          tabindex="0"
-          @focus="active = index"
-        >
-          <h2 class="card__title">{{ item.subject }} · {{ item.suggestion_kind ?? 'ambiguous match' }}</h2>
-          <p class="muted">Proposed: {{ item.proposed }}</p>
-          <ol class="candidates">
-            <li v-for="(candidate, candidateIndex) in item.candidates" :key="candidate.id">
-              <button v-if="readonlyAccess === false" type="button" :disabled="busy" @click="decide('linked', candidate.id)">Link {{ candidateIndex + 1 }}</button>
-              {{ candidate.label ?? candidate.name ?? candidate.id }}
-              <span class="muted">— {{ candidate.reason }}</span>
-            </li>
-          </ol>
-          <p v-if="readonlyAccess === false" class="actions">
-            <button type="button" :disabled="busy" @click="decide('created')">Create separate {{ item.subject }}</button>
-            <button type="button" :disabled="busy" @click="decide('ignored')">Ignore</button>
-          </p>
-        </li>
-      </ol>
-      <p v-if="!queue.done.value" class="actions">
-        <button type="button" @click="queue.loadMore()">Load more</button>
-      </p>
-    </template>
+    <PagedList :page="queue" loading="Loading matches…">
+      <template #default="{ items }">
+        <ol class="bento queue">
+          <li
+            v-for="(item, index) in items"
+            :key="item.id"
+            :class="['card', 'span-2', index === active ? 'active' : '']"
+            tabindex="0"
+            @focus="active = index"
+          >
+            <h2 class="card__title">{{ item.subject }} · {{ item.suggestion_kind ?? 'ambiguous match' }}</h2>
+            <p class="muted">Proposed: {{ item.proposed }}</p>
+            <ol class="candidates">
+              <li v-for="(candidate, candidateIndex) in item.candidates" :key="candidate.id">
+                <button v-if="readonlyAccess === false" type="button" :disabled="busy" @click="decide('linked', candidate.id)">Link {{ candidateIndex + 1 }}</button>
+                {{ candidate.label ?? candidate.name ?? candidate.id }}
+                <span class="muted">— {{ candidate.reason }}</span>
+              </li>
+            </ol>
+            <p v-if="readonlyAccess === false" class="actions">
+              <button type="button" :disabled="busy" @click="decide('created')">Create separate {{ item.subject }}</button>
+              <button type="button" :disabled="busy" @click="decide('ignored')">Ignore</button>
+            </p>
+          </li>
+        </ol>
+      </template>
+      <template #empty>
+        <EmptyState title="Nothing to review" detail="Every match has been decided." />
+      </template>
+    </PagedList>
 
     <MergeHistory ref="history" @undone="reopened" />
   </section>

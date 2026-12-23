@@ -3,6 +3,7 @@
 import { router } from '@/router'
 
 import type {
+  Attention,
   Creator,
   CreatorDetail,
   Entry,
@@ -279,6 +280,11 @@ export async function importProviderFile(
 
 export function latestProviderRun(id: string): Promise<LastRun> {
   return request<LastRun>('GET', `/providers/${encodeURIComponent(id)}/last-run`)
+}
+
+/** How many things wait for the operator. */
+export function attention(): Promise<Attention> {
+  return request<Attention>('GET', '/attention')
 }
 
 export function health(): Promise<Health> {

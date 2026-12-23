@@ -17,7 +17,9 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LoggedAt from '@/components/LoggedAt.vue'
 import ProviderStatus from '@/components/ProviderStatus.vue'
+import { providerName } from '@/api/providerNames'
 import SyncProgress from '@/components/SyncProgress.vue'
+import { RUN_MODES } from '@/labels'
 
 const RECENT_LIMIT = 10
 
@@ -85,9 +87,12 @@ function liveProvider(id: string | undefined) {
              nothing they can act on. -->
         <div v-if="unhealthy.length" class="note note--danger" role="alert">
           <p class="note__title">Needs attention</p>
-          <p>{{ unhealthy.map((provider) => provider.id ?? 'an unknown provider').join(', ') }}</p>
+          <p>{{ unhealthy.map((provider) => providerName(provider.id ?? 'an unknown provider')).join(', ') }}</p>
           <p><RouterLink :to="{ name: 'providers' }">Review providers</RouterLink></p>
         </div>
+        <p v-else-if="!allProviders.length" class="note">
+          Nothing is connected yet. <RouterLink :to="{ name: 'providers' }">Set up a provider</RouterLink>
+        </p>
         <p v-else class="note note--ok">Every provider is healthy.</p>
         <!-- The two counts live here rather than in tiles of their own: they only mean anything
              next to the sentence that interprets them. -->
@@ -112,12 +117,12 @@ function liveProvider(id: string | undefined) {
       </div>
       <div v-if="activeRuns.length" class="live-sync-list">
         <article v-for="run in activeRuns" :key="run.id" class="subsection">
-          <h3>{{ run.provider_id }} · {{ run.mode }} sync</h3>
+          <h3>{{ providerName(run.provider_id) }} · {{ RUN_MODES[run.mode] }}</h3>
           <SyncProgress :run="run" />
         </article>
       </div>
       <div v-else-if="queuedProviders.length" class="note" role="status">
-        <p>{{ queuedProviders.map((provider) => provider.id).join(', ') }} queued; waiting for the scheduler to start.</p>
+        <p>{{ queuedProviders.map((provider) => providerName(provider.id)).join(', ') }} queued; waiting for the scheduler to start.</p>
       </div>
       <p v-else-if="sync.snapshot.value" class="note note--ok">No sync is running.</p>
       <p v-else class="muted" role="status">Connecting to live sync updates…</p>
@@ -164,7 +169,7 @@ function liveProvider(id: string | undefined) {
           <tbody>
             <tr v-for="provider in allProviders" :key="provider.id ?? ''">
               <th scope="row">
-                <RouterLink :to="{ name: 'providers' }">{{ provider.id ?? 'unknown' }}</RouterLink>
+                <RouterLink :to="{ name: 'providers' }">{{ providerName(provider.id ?? 'unknown') }}</RouterLink>
               </th>
               <td>
                 <ProviderStatus

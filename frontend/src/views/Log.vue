@@ -13,23 +13,8 @@ import type { EntryKind, EntryQuery, MediaFamily, MediaType } from '@/api/types'
 import { usePaged, useRequest } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
 import EntryList from '@/components/EntryList.vue'
-import ErrorState from '@/components/ErrorState.vue'
-import LoadingState from '@/components/LoadingState.vue'
-
-const MEDIA_TYPES: MediaType[] = [
-  'film',
-  'tv',
-  'book',
-  'comic',
-  'manga',
-  'anime',
-  'album',
-  'track',
-  'game',
-  'other',
-]
-const MEDIA_FAMILIES: MediaFamily[] = ['screen', 'print', 'audio', 'interactive', 'other']
-const KINDS: EntryKind[] = ['watch', 'rewatch', 'listen', 'read', 'finish', 'progress', 'drop']
+import PagedList from '@/components/PagedList.vue'
+import { ENTRY_KINDS, MEDIA_FAMILIES, MEDIA_TYPES } from '@/labels'
 
 interface Filters {
   media_family: MediaFamily | ''
@@ -102,9 +87,7 @@ async function apply(): Promise<void> {
           <label for="filter-family">Media family</label>
           <select id="filter-family" v-model="filters.media_family">
             <option value="">Any</option>
-            <option v-for="family in MEDIA_FAMILIES" :key="family" :value="family">
-              {{ family }}
-            </option>
+            <option v-for="(label, family) in MEDIA_FAMILIES" :key="family" :value="family">{{ label }}</option>
           </select>
         </div>
 
@@ -112,7 +95,7 @@ async function apply(): Promise<void> {
           <label for="filter-type">Media type</label>
           <select id="filter-type" v-model="filters.media_type">
             <option value="">Any</option>
-            <option v-for="type in MEDIA_TYPES" :key="type" :value="type">{{ type }}</option>
+            <option v-for="(label, type) in MEDIA_TYPES" :key="type" :value="type">{{ label.one }}</option>
           </select>
         </div>
 
@@ -136,7 +119,7 @@ async function apply(): Promise<void> {
           <label for="filter-kind">Kind</label>
           <select id="filter-kind" v-model="filters.kind">
             <option value="">Any</option>
-            <option v-for="kind in KINDS" :key="kind" :value="kind">{{ kind }}</option>
+            <option v-for="(label, kind) in ENTRY_KINDS" :key="kind" :value="kind">{{ label }}</option>
           </select>
         </div>
 
@@ -164,29 +147,15 @@ async function apply(): Promise<void> {
     <section class="card span-4" aria-labelledby="feed-heading">
       <h2 id="feed-heading" class="visually-hidden">Entries</h2>
 
-      <ErrorState
-        v-if="feed.error.value"
-        :problem="feed.error.value"
-        retryable
-        @retry="feed.loadMore()"
-      />
-
-      <EntryList v-if="feed.items.value.length > 0" :entries="feed.items.value" />
-
-      <LoadingState v-if="feed.loading.value" label="Loading entries…" />
-
-      <EmptyState
-        v-else-if="feed.items.value.length === 0 && !feed.error.value"
-        title="No entries match"
-        detail="Either nothing has synced yet, or the filters exclude everything."
-      />
-
-      <p v-if="feed.items.value.length > 0" class="actions">
-        <button v-if="!feed.done.value" type="button" :disabled="feed.loading.value" @click="feed.loadMore()">
-          Load more
-        </button>
-        <span v-else class="muted">End of the log.</span>
-      </p>
+      <PagedList :page="feed" loading="Loading entries…">
+        <template #default="{ items }"><EntryList :entries="items" /></template>
+        <template #empty>
+          <EmptyState
+            title="No entries match"
+            detail="Either nothing has synced yet, or the filters exclude everything."
+          />
+        </template>
+      </PagedList>
     </section>
   </div>
 </template>

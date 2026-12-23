@@ -791,6 +791,27 @@ paths:
                         last_success_at: { type: string, format: date-time, nullable: true }
                         consecutive_failures: { type: integer }
 
+  /attention:
+    get:
+      tags: [operations]
+      summary: How many things wait for the operator
+      description: >-
+        Requires operator access. A same-named creator in another media family is only a suggestion
+        and is not counted.
+      responses:
+        "200":
+          description: Counts by where they are dealt with
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providers, ingest_failures, resolutions]
+                properties:
+                  providers: { type: integer, description: Enabled providers that cannot sync }
+                  ingest_failures: { type: integer, description: Records that could not be stored }
+                  resolutions: { type: integer, description: Open questions about possible matches }
+        "403": { $ref: "#/components/responses/Problem" }
+
   /export:
     get:
       tags: [operations]

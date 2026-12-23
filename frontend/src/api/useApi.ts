@@ -7,6 +7,7 @@ import type { Problem } from './types'
 
 export interface Request<T> {
   data: ShallowRef<T | undefined>
+  /** Whether there is nothing to show yet. Data already on screen stays there during a reload. */
   loading: Ref<boolean>
   error: Ref<Problem | undefined>
   reload: () => Promise<void>
@@ -21,7 +22,7 @@ export function useRequest<T>(fetcher: () => Promise<T>): Request<T> {
 
   async function reload(): Promise<void> {
     const request = ++generation
-    loading.value = true
+    loading.value = data.value === undefined
     error.value = undefined
     try {
       const result = await fetcher()
@@ -44,7 +45,7 @@ export interface PagedRequest<T> {
   done: Ref<boolean>
   /** Fetch the next cursor page and append it. */
   loadMore: () => Promise<void>
-  /** Start over from a fresh pager — what a filter change does. */
+  /** Start over from a fresh pager, as a filter change does. The old items stay until then. */
   restart: () => Promise<void>
 }
 
@@ -56,6 +57,8 @@ export function usePaged<T>(makePager: () => Pager<T>): PagedRequest<T> {
   const done = ref(false)
   let current = makePager()
   let generation = 0
+  /** Whether the items on screen belong to an earlier walk, so the next page replaces them. */
+  let outdated = false
 
   async function loadMore(): Promise<void> {
     if (loading.value || done.value) return
@@ -65,11 +68,14 @@ export function usePaged<T>(makePager: () => Pager<T>): PagedRequest<T> {
     try {
       const page = await current.next()
       if (request !== generation) return
-      items.value = [...items.value, ...page.items]
+      items.value = outdated ? page.items : [...items.value, ...page.items]
+      outdated = false
       done.value = page.done
     } catch (caught) {
       if (request !== generation) return
       error.value = toProblem(caught)
+      // Items of the previous filter would pass for results of this one.
+      if (outdated) items.value = []
       // A failed local page leaves the cursor unchanged, so callers can retry it.
     } finally {
       if (request === generation) loading.value = false
@@ -79,7 +85,7 @@ export function usePaged<T>(makePager: () => Pager<T>): PagedRequest<T> {
   async function restart(): Promise<void> {
     generation += 1
     current = makePager()
-    items.value = []
+    outdated = true
     done.value = false
     error.value = undefined
     loading.value = false

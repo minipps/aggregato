@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     lineage_id: 'lineage',
     attempt: 1,
     mode: 'incremental' as const,
-    status: 'failure' as const,
+    status: 'failed' as const,
     phase: 'finished' as const,
     started_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:01Z',
@@ -41,6 +41,8 @@ vi.mock('@/api/client', () => ({
   updateArchiveSettings: (...args: unknown[]) => mocks.updateArchiveSettings(...args),
   downloadArchive: mocks.downloadArchive,
   ingestFailures: mocks.ingestFailures,
+  attention: vi.fn().mockResolvedValue({ providers: 0, ingest_failures: 0, resolutions: 0 }),
+  toProblem: (error: Error) => ({ type: 'about:blank', title: error.message, status: 409 }),
   replayFailure: (...args: unknown[]) => replay(...args),
   providers: vi.fn().mockResolvedValue([{ id: 'fixture', name: 'Fixture provider' }]),
   providerRuns: () => ({ next: vi.fn().mockResolvedValue({ items: [mocks.run], done: true }) }),
@@ -167,6 +169,18 @@ describe('read-only access', () => {
     wrapper.unmount()
   })
 
+  it('says why a record could not be retried', async () => {
+    readonlyAccess.value = false
+    replay.mockRejectedValueOnce(new Error('The provider is not installed'))
+    const wrapper = mount(IngestFailures)
+    await settle()
+    await wrapper.get('button').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('The provider is not installed')
+    expect(wrapper.text()).toContain('boom')
+    wrapper.unmount()
+  })
+
   it('shows run history but keeps protected diagnostics operator-only', async () => {
     readonlyAccess.value = true
     const wrapper = mount(SyncHistory)
@@ -175,8 +189,8 @@ describe('read-only access', () => {
     await settle()
 
     expect(wrapper.text()).toContain('Run diagnostics are available to operators only.')
-    expect(wrapper.text()).toContain('failure')
-    expect(wrapper.findAll('button').some((button) => button.text().includes('failure'))).toBe(false)
+    expect(wrapper.text()).toContain('Failed')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('Failed'))).toBe(false)
     expect(mocks.syncDiagnostics).not.toHaveBeenCalled()
     wrapper.unmount()
   })

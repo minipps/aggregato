@@ -8,6 +8,8 @@
  */
 import { thumbnail } from '@/api/images'
 import type { Entry, SubjectRef } from '@/api/types'
+import { providerName } from '@/api/providerNames'
+import { ENTRY_KINDS } from '@/labels'
 import LoggedAt from '@/components/LoggedAt.vue'
 
 const props = withDefaults(
@@ -53,14 +55,14 @@ function subject(ref: SubjectRef | null | undefined): string {
           >
             {{ entry.work?.title ?? 'Untitled work' }}
           </RouterLink>
-          <span v-else>{{ entry.kind }}</span>
+          <span v-else>{{ ENTRY_KINDS[entry.kind] }}</span>
           <span v-if="entry.work?.release_year" class="muted"> ({{ entry.work.release_year }})</span>
         </p>
         <p class="entry__meta">
           <LoggedAt :at="entry.logged_at" :precision="entry.logged_precision" />
           <span aria-hidden="true"> · </span>
-          <span v-if="props.showWork">{{ entry.kind }}<span aria-hidden="true"> · </span></span>
-          <span>{{ entry.provider_id }}</span>
+          <span v-if="props.showWork">{{ ENTRY_KINDS[entry.kind] }}<span aria-hidden="true"> · </span></span>
+          <span>{{ providerName(entry.provider_id) }}</span>
           <template v-if="subject(entry.subject_ref)">
             <span aria-hidden="true"> · </span>{{ subject(entry.subject_ref) }}
           </template>
@@ -76,7 +78,7 @@ function subject(ref: SubjectRef | null | undefined): string {
         v-if="props.deletable && !entry.deleted_at"
         type="button"
         class="entry__delete"
-        :aria-label="`Delete ${entry.kind} from ${entry.provider_id} on ${entry.logged_at.slice(0, 10)}`"
+        :aria-label="`Delete the “${ENTRY_KINDS[entry.kind]}” entry from ${providerName(entry.provider_id)} on ${entry.logged_at.slice(0, 10)}`"
         @click="emit('delete', entry)"
       >
         Delete

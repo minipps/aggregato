@@ -71,7 +71,7 @@ describe('EntryList deletion', () => {
     })
     const buttons = wrapper.findAll('button')
     expect(buttons).toHaveLength(1)
-    expect(buttons[0]!.attributes('aria-label')).toBe('Delete watch from letterboxd on 2026-03-14')
+    expect(buttons[0]!.attributes('aria-label')).toBe('Delete the “Watched” entry from letterboxd on 2026-03-14')
     await buttons[0]!.trigger('click')
     expect(wrapper.emitted('delete')).toEqual([[live]])
   })

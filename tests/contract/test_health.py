@@ -6,6 +6,7 @@ last_success_at, consecutive_failures}]}``.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +22,14 @@ from aggregato.api.errors import PROBLEM_MEDIA_TYPE, register_error_handlers
 from aggregato.api.routes import health
 from aggregato.config import load_config
 from aggregato.db.engine import create_engine, transaction
-from aggregato.db.schema import metadata, provider_state, providers
+from aggregato.db.schema import (
+    ingest_failures,
+    metadata,
+    provider_state,
+    providers,
+    resolution_queue,
+    sync_runs,
+)
 from aggregato.domain.enums import Acquisition, ProviderStatus
 
 TOKEN = "correct-horse-battery-staple"
@@ -132,3 +140,68 @@ async def test_degraded_when_any_provider_is_degraded(
     trakt = next(p for p in payload["providers"] if p["id"] == "trakt")
     assert trakt["status"] == "degraded"
     assert trakt["consecutive_failures"] == 4
+
+
+async def test_attention_counts_only_what_waits_for_the_operator(
+    client: httpx2.AsyncClient, engine: AsyncEngine
+) -> None:
+    empty = await client.get("/attention", headers=AUTH)
+    assert empty.json() == {"providers": 0, "ingest_failures": 0, "resolutions": 0}
+
+    await _add_provider(engine, "fine", ProviderStatus.IDLE)
+    await _add_provider(engine, "failing", ProviderStatus.DEGRADED)
+    await _add_provider(engine, "unset", ProviderStatus.MISCONFIGURED)
+    await _add_provider(engine, "off", ProviderStatus.DEGRADED)
+    question = {"provider_id": "fine", "created_at": NOW}
+    async with transaction(engine) as conn:
+        await conn.execute(providers.update().where(providers.c.id == "off").values(enabled=False))
+        await conn.execute(
+            sync_runs.insert().values(
+                id=1,
+                provider_id="fine",
+                lineage_id=uuid.uuid4(),
+                attempt=1,
+                mode="full",
+                status="success",
+                started_at=NOW,
+            )
+        )
+        failure = {
+            "provider_id": "fine",
+            "sync_run_id": 1,
+            "stage": "normalize",
+            "error": "bad record",
+            "raw_payload": {},
+            "created_at": NOW,
+        }
+        await conn.execute(ingest_failures.insert().values(**failure, resolved_at=None))
+        await conn.execute(ingest_failures.insert().values(**failure, resolved_at=NOW))
+        for row in (
+            {"subject": "work", "suggestion_kind": "ambiguous_title_year"},
+            {"subject": "creator", "suggestion_kind": None},
+            {"subject": "creator", "suggestion_kind": "cross_family_name"},
+            {"subject": "work", "suggestion_kind": None, "decided_at": NOW, "decision": "linked"},
+        ):
+            await conn.execute(resolution_queue.insert().values(**question, **row))
+
+    response = await client.get("/attention", headers=AUTH)
+    assert response.json() == {"providers": 2, "ingest_failures": 1, "resolutions": 2}
+
+
+async def test_attention_is_for_the_operator(engine: AsyncEngine, data_dir: Path) -> None:
+    app = FastAPI(dependencies=[Depends(require_auth)])
+    register_error_handlers(app)
+    env = {
+        "AGGREGATO_TOKEN": TOKEN,
+        "AGGREGATO_READONLY_TOKEN": "only-for-looking",
+        "AGGREGATO_DATA": str(data_dir),
+    }
+    register_auth(app, config=load_config(env=env), engine=engine)
+    app.include_router(health.router)
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://t"
+    ) as viewer:
+        response = await viewer.get(
+            "/attention", headers={"Authorization": "Bearer only-for-looking"}
+        )
+    assert response.status_code == 403

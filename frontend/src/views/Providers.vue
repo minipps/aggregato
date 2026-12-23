@@ -25,6 +25,7 @@ import LoggedAt from '@/components/LoggedAt.vue'
 import ProviderStatus from '@/components/ProviderStatus.vue'
 import SchemaForm from '@/components/SchemaForm.vue'
 import SyncProgress from '@/components/SyncProgress.vue'
+import { ACQUISITIONS, CAPABILITIES, MEDIA_TYPES, RUN_MODES, sentence } from '@/labels'
 
 const list = useRequest(providers)
 const syncStream = useSyncStream()
@@ -300,7 +301,7 @@ onUnmounted(() => {
         </div>
 
         <p class="muted">
-          {{ provider.acquisition }} · {{ provider.enabled ? 'enabled' : 'disabled' }}
+          {{ ACQUISITIONS[provider.acquisition] }} · {{ provider.enabled ? 'Enabled' : 'Disabled' }}
           <template v-if="provider.consecutive_failures">
             · {{ provider.consecutive_failures }} consecutive failures
           </template>
@@ -333,7 +334,7 @@ onUnmounted(() => {
           <h3>Latest provider check</h3>
           <dl class="pairs">
             <dt>Status</dt>
-            <dd><span class="badge">{{ provider.last_check.status }}</span></dd>
+            <dd><span class="badge">{{ sentence(provider.last_check.status) }}</span></dd>
             <dt>Lineage</dt>
             <dd class="mono">{{ provider.last_check.lineage_id }}</dd>
             <dt>Requested</dt>
@@ -369,7 +370,7 @@ onUnmounted(() => {
           <h3>Current sync</h3>
           <SyncProgress v-if="liveRun(provider.id)" :run="liveRun(provider.id)!" />
           <p v-else class="muted" role="status">
-            {{ liveProvider(provider.id)?.requested_mode }} sync queued; waiting for the scheduler…
+            {{ RUN_MODES[liveProvider(provider.id)!.requested_mode!] }} queued; waiting for the scheduler…
           </p>
         </section>
 
@@ -385,9 +386,9 @@ onUnmounted(() => {
             <span v-else class="muted">Not scheduled</span>
           </dd>
           <dt>Media types</dt>
-          <dd>{{ provider.media_types.join(', ') || '—' }}</dd>
+          <dd>{{ provider.media_types.map((type) => MEDIA_TYPES[type].many).join(', ') || '—' }}</dd>
           <dt>Capabilities</dt>
-          <dd>{{ provider.capabilities.join(', ') || '—' }}</dd>
+          <dd>{{ provider.capabilities.map((name) => CAPABILITIES[name]).join(', ') || '—' }}</dd>
         </dl>
 
         <section

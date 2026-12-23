@@ -11,6 +11,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LoggedAt from '@/components/LoggedAt.vue'
 import SyncProgress from '@/components/SyncProgress.vue'
+import { counted, RUN_MODES, RUN_STATUSES, sentence } from '@/labels'
 
 const available = useRequest(providers)
 const sync = useSyncStream()
@@ -108,7 +109,7 @@ const RUN_TONE: Record<string, string> = {
         <SyncProgress :run="currentRun" />
       </section>
       <p v-else-if="queued" class="card note" role="status">
-        {{ queued }} sync queued; waiting for the scheduler to start.
+        {{ RUN_MODES[queued] }} queued; waiting for the scheduler to start.
       </p>
       <LoadingState v-if="history.loading.value" label="Loading sync history…" />
       <ErrorState v-else-if="history.error.value" :problem="history.error.value" retryable @retry="history.loadMore()" />
@@ -124,7 +125,7 @@ const RUN_TONE: Record<string, string> = {
           :key="attempts[0]?.lineage_id"
           :class="['card', index === 0 ? 'span-4' : 'span-2']"
         >
-          <h2 class="card__title">Sync lineage · {{ attempts.length }} attempt{{ attempts.length === 1 ? '' : 's' }}</h2>
+          <h2 class="card__title">{{ RUN_MODES[attempts[0]!.mode] }} · {{ counted(attempts.length, 'attempt') }}</h2>
           <ul class="plain">
             <li v-for="run in attempts" :key="run.id">
               <button
@@ -134,13 +135,13 @@ const RUN_TONE: Record<string, string> = {
                 :aria-expanded="expanded === run.id"
                 @click="showDiagnostics(run)"
               >
-                <span :class="['badge', 'badge--dot', RUN_TONE[run.status]]">{{ run.status }}</span> attempt {{ run.attempt }}
+                <span :class="['badge', 'badge--dot', RUN_TONE[run.status]]">{{ RUN_STATUSES[run.status] }}</span> attempt {{ run.attempt }}
               </button>
-              <template v-else><span :class="['badge', 'badge--dot', RUN_TONE[run.status]]">{{ run.status }}</span> attempt {{ run.attempt }}</template> ·
+              <template v-else><span :class="['badge', 'badge--dot', RUN_TONE[run.status]]">{{ RUN_STATUSES[run.status] }}</span> attempt {{ run.attempt }}</template> ·
               <LoggedAt :at="run.started_at" precision="exact" /> ·
               {{ recordSummary(run) }} ·
-              {{ run.checkpoint_count }} checkpoints
-              <span v-if="run.phase !== 'finished' && run.phase !== 'failed'"> · {{ run.phase }}</span>
+              {{ counted(run.checkpoint_count, 'checkpoint') }}
+              <span v-if="run.phase !== 'finished' && run.phase !== 'failed'"> · {{ sentence(run.phase) }}</span>
               <p v-if="run.error_message" class="muted">{{ run.error_class }}: {{ run.error_message }}</p>
               <div v-if="expanded === run.id" class="diagnostics">
                 <LoadingState v-if="!diagnostics[run.id] && !diagnosticError[run.id]" label="Loading diagnostics…" />

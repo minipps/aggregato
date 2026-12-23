@@ -323,6 +323,13 @@ export interface Session {
   readonly: boolean
 }
 
+/** `GET /attention`: how many things wait for the operator, by where they are dealt with. */
+export interface Attention {
+  providers: number
+  ingest_failures: number
+  resolutions: number
+}
+
 export interface Health {
   status: 'ok' | 'degraded'
   providers: ProviderHealth[]

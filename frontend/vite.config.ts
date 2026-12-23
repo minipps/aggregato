@@ -5,7 +5,8 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  plugins: [vue()],
+  // Every component uses <script setup>, so Vue's older API is left out of the build.
+  plugins: [vue({ features: { optionsAPI: false } })],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

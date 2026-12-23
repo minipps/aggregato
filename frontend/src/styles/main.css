@@ -96,83 +96,15 @@ body {
 
 /* ---------- Shell ---------- */
 
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: color-mix(in srgb, var(--ctp-mantle) 92%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
-}
-
-.site-header nav,
 main {
   width: min(100% - 2 * var(--space-4), 82rem);
   margin: 0 auto;
-}
-
-.site-header nav {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  padding: var(--space-3) 0;
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  text-decoration: none;
-}
-
-.brand svg {
-  width: 1.25rem;
-  height: 1.25rem;
-  color: var(--accent);
-  transition: color var(--fast) ease-out;
-}
-
-.brand:hover svg {
-  color: var(--ctp-lavender);
-}
-
-.site-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.875rem;
-}
-
-.site-nav a {
-  display: block;
-  padding: 0.3rem var(--space-3);
-  border-radius: var(--radius-pill);
-  color: var(--text-muted);
-  font-weight: 550;
-  text-decoration: none;
-  transition: background var(--fast) ease-out, color var(--fast) ease-out;
-}
-
-.site-nav a:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.site-nav a[aria-current='page'] {
-  background: var(--accent-soft);
-  color: var(--ctp-lavender);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-main {
   padding: var(--gap) 0 var(--space-8);
+}
+
+/* Focused after each navigation to announce the new page, not to be operated. */
+main:focus {
+  outline: none;
 }
 
 /* Blocks stacked at the top level of a screen share the grid gutter, through a gap rather than

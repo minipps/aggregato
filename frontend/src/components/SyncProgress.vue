@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 
 import type { RunPhase, SyncRun } from '@/api/types'
+import { providerName } from '@/api/providerNames'
+import { RUN_STATUSES } from '@/labels'
 import LoggedAt from './LoggedAt.vue'
 
 const props = defineProps<{ run: SyncRun }>()
@@ -26,10 +28,10 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <section class="sync-progress" aria-live="polite" :aria-label="`${run.provider_id} sync progress`">
+  <section class="sync-progress" aria-live="polite" :aria-label="`${providerName(run.provider_id)} sync progress`">
     <div class="sync-progress__head">
       <strong>{{ phaseLabel }}</strong>
-      <span class="badge badge--accent badge--dot">{{ run.status }}</span>
+      <span class="badge badge--accent badge--dot">{{ RUN_STATUSES[run.status] }}</span>
     </div>
     <progress v-if="percent !== null" :value="percent" max="100">{{ percent }}%</progress>
     <div v-else class="progress-indeterminate" role="progressbar" aria-valuemin="0" aria-valuetext="Progress is indeterminate" />

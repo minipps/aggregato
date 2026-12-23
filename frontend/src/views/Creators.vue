@@ -2,8 +2,8 @@
 import { creators } from '@/api/client'
 import { usePaged } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
-import ErrorState from '@/components/ErrorState.vue'
-import LoadingState from '@/components/LoadingState.vue'
+import PagedList from '@/components/PagedList.vue'
+import { sentence } from '@/labels'
 
 const page = usePaged(creators)
 </script>
@@ -30,18 +30,19 @@ const page = usePaged(creators)
 
     <section class="card span-4" aria-labelledby="creator-list-heading">
       <h2 id="creator-list-heading" class="visually-hidden">Creator list</h2>
-      <ErrorState v-if="page.error.value" :problem="page.error.value" retryable @retry="page.loadMore()" />
-      <LoadingState v-else-if="page.loading.value" label="Loading creators…" />
-      <ul v-else-if="page.items.value.length" class="plain">
-        <li v-for="creator in page.items.value" :key="creator.id">
-          <RouterLink :to="{ name: 'creator', params: { id: creator.id } }">{{ creator.name }}</RouterLink>
-          <span class="muted"> · {{ creator.kind }} · {{ creator.logged_count ?? 0 }} logged</span>
-        </li>
-      </ul>
-      <EmptyState v-else title="No creators" detail="Creators appear when providers supply credits." />
-      <p v-if="!page.done.value" class="actions">
-        <button type="button" @click="page.loadMore()">Load more</button>
-      </p>
+      <PagedList :page="page" loading="Loading creators…">
+        <template #default="{ items }">
+          <ul class="plain">
+            <li v-for="creator in items" :key="creator.id">
+              <RouterLink :to="{ name: 'creator', params: { id: creator.id } }">{{ creator.name }}</RouterLink>
+              <span class="muted"> · {{ sentence(creator.kind) }} · {{ creator.logged_count ?? 0 }} logged</span>
+            </li>
+          </ul>
+        </template>
+        <template #empty>
+          <EmptyState title="No creators" detail="Creators appear when providers supply credits." />
+        </template>
+      </PagedList>
     </section>
   </div>
 </template>

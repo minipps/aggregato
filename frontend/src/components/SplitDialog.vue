@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { providerName } from '@/api/providerNames'
 import type { Credit } from '@/api/types'
+import { CONFIDENCES, sentence } from '@/labels'
 
 const props = withDefaults(defineProps<{ credits: Credit[]; pending?: boolean }>(), { pending: false })
 const emit = defineEmits<{ split: [creditIds: number[], newName?: string]; cancel: [] }>()
@@ -23,7 +25,7 @@ function submit(): void {
       <legend>Credits to move</legend>
       <label v-for="credit in props.credits" :key="credit.id" class="choice">
         <input v-model="selected" type="checkbox" :value="credit.id" />
-        {{ credit.creator_name ?? credit.source }} · {{ credit.role }} · linked by {{ credit.link_confidence }}
+        {{ credit.creator_name ?? providerName(credit.source) }} · {{ sentence(credit.role) }} · linked {{ CONFIDENCES[credit.link_confidence] }}
       </label>
     </fieldset>
     <label>New name (optional) <input v-model="name" :disabled="props.pending" /></label>

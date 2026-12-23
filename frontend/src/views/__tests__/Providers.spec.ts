@@ -114,7 +114,7 @@ describe('Providers provider checks', () => {
     await settle()
 
     expect(wrapper.text()).toContain('Latest provider check')
-    expect(wrapper.text()).toContain('failure')
+    expect(wrapper.text()).toContain('Failure')
     expect(wrapper.text()).toContain('check-lineage')
     expect(wrapper.text()).toContain('token rejected')
     expect(wrapper.text()).toContain('auth')

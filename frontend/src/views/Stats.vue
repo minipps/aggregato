@@ -3,10 +3,12 @@
 import { computed, ref, watch } from 'vue'
 
 import { statsSummary, topStats } from '@/api/client'
-import type { StatsPeriod } from '@/api/types'
+import type { MediaType, StatsPeriod } from '@/api/types'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import { useRequest } from '@/api/useApi'
+import { providerName } from '@/api/providerNames'
+import { MEDIA_TYPES } from '@/labels'
 import { calendarWeeks, type HeatmapCell } from './heatmap'
 
 const period: StatsPeriod = 'day'
@@ -15,8 +17,14 @@ const summary = useRequest(() => statsSummary(period, includeSubunits.value))
 const works = useRequest(() => topStats('work', includeSubunits.value))
 const creators = useRequest(() => topStats('creator', includeSubunits.value))
 
-const mediaTypes = computed(() => Object.entries(summary.data.value?.by_media_type ?? {}))
-const providers = computed(() => Object.entries(summary.data.value?.by_provider ?? {}))
+/** Largest first, under the names the rest of the site uses. */
+function ranked(counts: Record<string, number> | undefined, name: (key: string) => string): [string, number][] {
+  return Object.entries(counts ?? {})
+    .map(([key, count]): [string, number] => [name(key), count])
+    .toSorted(([, a], [, b]) => b - a)
+}
+const mediaTypes = computed(() => ranked(summary.data.value?.by_media_type, (type) => MEDIA_TYPES[type as MediaType].many))
+const providers = computed(() => ranked(summary.data.value?.by_provider, providerName))
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
