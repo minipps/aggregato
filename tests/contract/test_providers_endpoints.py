@@ -1,4 +1,4 @@
-"""``/providers`` against the contract .
+"""``/providers`` against the contract.
 
 The behaviour worth pinning here is not the happy path — it is that enabling is the *only* way
 anything starts, that a broken provider is contained rather than fatal, and that "sync now" cannot
@@ -21,7 +21,9 @@ from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers, sync_runs
 from aggregato.domain.enums import FetchMode, ProviderStatus, RunStatus
 from aggregato.main import create_app
-from aggregato.sync.scheduler import release
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision
+from aggregato.sync.runner import RunOutcome
 from tests.conftest import FrozenClock
 
 TOKEN = "providers-contract-token"
@@ -87,7 +89,7 @@ async def test_listing_returns_the_contract_shape(client: httpx2.AsyncClient) ->
 async def test_a_discovered_provider_is_listed_before_it_is_enabled(
     client: httpx2.AsyncClient,
 ) -> None:
-    """Discovery is not activation, and test-only providers are not advertised ."""
+    """Discovery is not activation, and test-only providers are not advertised."""
     body = (await client.get("/api/v1/providers")).json()
     assert "fixture" not in {p["id"] for p in body}
     assert all(p["enabled"] is False for p in body)
@@ -253,15 +255,18 @@ async def test_disable_reenable_during_run_keeps_operation_locked(
     assert config.status_code == 409
 
     await release(
-        engine,  # type: ignore[arg-type]
+        engine,
         "fixture",
-        status=ProviderStatus.IDLE,
-        next_run_at=now + timedelta(hours=1),
-        retry_step=0,
-        consecutive_failures=0,
+        RetryDecision(
+            status=ProviderStatus.IDLE,
+            next_run_at=now + timedelta(hours=1),
+            retry_step=0,
+            consecutive_failures=0,
+            error_class=None,
+            lineage_id=None,
+        ),
         now=now,
-        run_id=run_id,
-        run_status=RunStatus.SUCCESS,
+        result=RunResult(run_id, RunOutcome(status=RunStatus.SUCCESS)),
     )
 
     async with transaction(engine) as conn:  # type: ignore[arg-type]
@@ -350,6 +355,64 @@ async def test_listing_shows_only_non_sensitive_current_provider_settings(
     assert "token" not in anilist["current_settings"]
 
 
+async def _stored_config(client: httpx2.AsyncClient, provider_id: str) -> dict[str, object]:
+    engine = await _engine_for(client)
+    async with transaction(engine) as conn:  # type: ignore[arg-type]
+        return (
+            await conn.execute(select(providers.c.config).where(providers.c.id == provider_id))
+        ).scalar_one()
+
+
+async def test_changing_one_setting_keeps_the_saved_credential(client: httpx2.AsyncClient) -> None:
+    await client.put(
+        "/api/v1/providers/anilist/config", json={"username": "dawn", "token": "private-token"}
+    )
+
+    response = await client.patch("/api/v1/providers/anilist/config", json={"username": "dusk"})
+
+    assert response.status_code == 200
+    assert response.json()["current_settings"] == {"username": "dusk"}
+    assert response.json()["saved_secret_settings"] == ["token"]
+    assert "private-token" not in response.text
+    assert await _stored_config(client, "anilist") == {
+        "username": "dusk",
+        "token": "private-token",
+    }
+
+
+async def test_null_removes_a_saved_setting(client: httpx2.AsyncClient) -> None:
+    await client.put(
+        "/api/v1/providers/anilist/config", json={"username": "dawn", "token": "private-token"}
+    )
+
+    response = await client.patch("/api/v1/providers/anilist/config", json={"token": None})
+
+    assert response.json()["saved_secret_settings"] == []
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
+@pytest.mark.parametrize("change", [{"username": None}, {"wrong_key": 1}])
+async def test_a_change_that_leaves_the_configuration_invalid_is_not_saved(
+    client: httpx2.AsyncClient, change: dict[str, object]
+) -> None:
+    await client.put("/api/v1/providers/anilist/config", json={"username": "dawn"})
+
+    response = await client.patch("/api/v1/providers/anilist/config", json=change)
+
+    assert response.status_code == 422
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
+async def test_a_first_change_configures_a_provider_without_enabling_it(
+    client: httpx2.AsyncClient,
+) -> None:
+    response = await client.patch("/api/v1/providers/anilist/config", json={"username": "dawn"})
+
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert await _stored_config(client, "anilist") == {"username": "dawn"}
+
+
 async def test_invalid_provider_config_is_rejected_without_creating_provider_state(
     client: httpx2.AsyncClient,
 ) -> None:
@@ -412,7 +475,7 @@ async def test_valid_config_change_requeues_only_a_suspended_enabled_provider(
                 )
             )
         ).scalar_one()
-    assert next_run.replace(tzinfo=UTC) == scheduled
+    assert next_run == scheduled
 
     async with transaction(engine) as conn:  # type: ignore[arg-type]
         await conn.execute(
@@ -436,7 +499,7 @@ async def test_valid_config_change_requeues_only_a_suspended_enabled_provider(
                 )
             )
         ).scalar_one()
-    assert next_run.replace(tzinfo=UTC) == now
+    assert next_run == now
 
 
 async def test_enabling_twice_is_harmless(client: httpx2.AsyncClient) -> None:
@@ -449,7 +512,7 @@ async def test_enabling_twice_is_harmless(client: httpx2.AsyncClient) -> None:
 async def test_disabling_stops_it_being_due_without_deleting_anything(
     client: httpx2.AsyncClient,
 ) -> None:
-    """Disabling is not a way to lose history ."""
+    """Disabling is not a way to lose history."""
     await client.post("/api/v1/providers/fixture/enable")
     response = await client.post("/api/v1/providers/fixture/disable")
 
@@ -521,7 +584,7 @@ async def test_sync_status_reports_queue_and_live_run_progress(
 
 
 async def test_sync_now_queues_and_returns_a_lineage(client: httpx2.AsyncClient) -> None:
-    """202, because the run is queued rather than performed — the API cannot spawn it ."""
+    """202, because the run is queued rather than performed — the API cannot spawn it."""
     await client.post("/api/v1/providers/fixture/enable")
     response = await client.post("/api/v1/providers/fixture/sync")
 
@@ -690,7 +753,7 @@ async def test_check_queues_a_disabled_provider_without_rescheduling_it(
         ).one()
     assert provider.enabled is False
     assert provider.status == str(ProviderStatus.DISABLED)
-    assert state.next_run_at.replace(tzinfo=UTC) == preserved_schedule
+    assert state.next_run_at == preserved_schedule
     assert state.cursor == {"next_page": 7}
     assert state.requested_mode == str(FetchMode.CHECK)
     assert str(state.requested_lineage_id) == lineage_id
@@ -759,7 +822,7 @@ async def test_check_runs_in_isolation_and_is_not_sync_history(
     assert run.status == str(RunStatus.SUCCESS)
     assert run.items_written == 0
     assert run.items_failed == 0
-    assert state.next_run_at.replace(tzinfo=UTC) == preserved_schedule
+    assert state.next_run_at == preserved_schedule
     assert state.cursor == {"next_page": 7}
     assert state.requested_mode is None
     assert provider.enabled is False

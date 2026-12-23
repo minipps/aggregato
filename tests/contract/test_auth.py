@@ -37,6 +37,7 @@ from aggregato.api.routes import auth
 from aggregato.config import Config, load_config
 from aggregato.db.engine import create_engine, transaction
 from aggregato.db.schema import metadata, sessions
+from tests.conftest import FrozenClock
 
 TOKEN = "correct-horse-battery-staple"
 AUTH_DEP = Depends(require_auth)  # module-level: ruff B008 forbids the call in a default
@@ -109,7 +110,7 @@ async def test_no_endpoint_is_reachable_unauthenticated(
 
 
 async def test_cached_image_reads_without_credentials(client: httpx2.AsyncClient) -> None:
-    """Covers are embeddable in an <img>, which carries no bearer header ."""
+    """Covers are embeddable in an <img>, which carries no bearer header."""
     response = await client.get(f"/media/image/{'a' * 64}")
     assert response.status_code == 200
 
@@ -171,7 +172,7 @@ async def test_session_exchange_sets_httponly_cookie(client: httpx2.AsyncClient)
     assert session_cookie.startswith(f"{SESSION_COOKIE}=")
     assert "HttpOnly" in session_cookie
     assert "SameSite=lax" in session_cookie
-    # Plain HTTP is a supported LAN deployment, so Secure must not be forced on .
+    # Plain HTTP is a supported LAN deployment, so Secure must not be forced on.
     assert "Secure" not in session_cookie
     assert client.cookies[CSRF_COOKIE]
 
@@ -240,7 +241,7 @@ async def test_cookie_write_with_wrong_csrf_is_rejected(client: httpx2.AsyncClie
 
 
 async def test_bearer_write_needs_no_csrf(client: httpx2.AsyncClient) -> None:
-    """A browser never attaches a bearer token by itself, so there is nothing to forge ."""
+    """A browser never attaches a bearer token by itself, so there is nothing to forge."""
     response = await client.post("/probe", headers={"Authorization": f"Bearer {TOKEN}"})
     assert response.status_code == 200
 
@@ -265,7 +266,7 @@ async def test_expired_session_is_rejected(client: httpx2.AsyncClient, engine: A
 async def test_rotating_the_token_invalidates_an_existing_session(
     client: httpx2.AsyncClient, app: FastAPI, data_dir: Path
 ) -> None:
-    """The whole reason sessions live in the database and carry a token fingerprint ."""
+    """The whole reason sessions live in the database and carry a token fingerprint."""
     await client.post("/auth/session", headers={"Authorization": f"Bearer {TOKEN}"})
     assert (await client.get("/probe")).status_code == 200
 
@@ -378,3 +379,153 @@ async def test_readonly_token_is_not_accepted_when_unconfigured(
     _assert_problem(
         await client.get("/probe", headers={"Authorization": f"Bearer {READONLY}"}), 401
     )
+
+
+# --- Limiting wrong tokens ------------------------------------------------------------------------
+
+
+def _from(app: FastAPI, host: str) -> httpx2.AsyncClient:
+    """A client connecting from ``host``."""
+    transport = httpx2.ASGITransport(app=app, client=(host, 40000))
+    return httpx2.AsyncClient(transport=transport, base_url="http://t")
+
+
+async def _guess(client: httpx2.AsyncClient, times: int) -> list[int]:
+    wrong = {"Authorization": "Bearer wrong"}
+    return [(await client.get("/probe", headers=wrong)).status_code for _ in range(times)]
+
+
+async def test_wrong_tokens_are_limited_until_the_window_passes(
+    app: FastAPI, clock: FrozenClock
+) -> None:
+    app.state.clock = clock
+    right = {"Authorization": f"Bearer {TOKEN}"}
+    async with _from(app, "203.0.113.7") as guesser:
+        assert await _guess(guesser, 21) == [401] * 20 + [429]
+        _assert_problem(await guesser.get("/probe", headers=right), 429)
+        _assert_problem(await guesser.post("/auth/session", headers=right), 429)
+        clock.advance(timedelta(minutes=1))
+        assert (await guesser.get("/probe", headers=right)).status_code == 200
+
+
+async def test_a_signed_in_browser_is_not_locked_out_by_someone_on_the_same_address(
+    app: FastAPI,
+) -> None:
+    async with _from(app, "203.0.113.7") as browser, _from(app, "203.0.113.7") as guesser:
+        await browser.post("/auth/session", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert 429 in await _guess(guesser, 30)
+        assert (await browser.get("/probe")).json() == {"via": "cookie"}
+
+
+@pytest.mark.parametrize("cookies", [{}, {SESSION_COOKIE: "left-over.from-an-old-token"}])
+async def test_requests_without_a_token_do_not_use_up_login_attempts(
+    app: FastAPI, cookies: dict[str, str]
+) -> None:
+    async with _from(app, "203.0.113.7") as client:
+        client.cookies.update(cookies)
+        for _ in range(30):
+            _assert_problem(await client.get("/probe"), 401)
+        signed_in = await client.post("/auth/session", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert signed_in.status_code == 204
+
+
+@pytest.mark.parametrize(
+    ("guesser", "other", "expected"),
+    [
+        ("203.0.113.7", "203.0.113.8", 200),
+        ("2001:db8:1:1::1", "2001:db8:1:1:ffff::2", 429),
+        ("2001:db8:1:1::1", "2001:db8:1:2::1", 200),
+        ("::ffff:203.0.113.7", "::ffff:203.0.113.8", 200),
+    ],
+)
+async def test_clients_are_limited_separately_and_an_ipv6_network_is_one_client(
+    app: FastAPI, guesser: str, other: str, expected: int
+) -> None:
+    async with _from(app, guesser) as first, _from(app, other) as second:
+        await _guess(first, 20)
+        response = await second.get("/probe", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert response.status_code == expected
+
+
+@pytest.mark.parametrize(("token", "blocked"), [("readonly", True), (TOKEN, False)])
+async def test_only_the_full_token_resets_the_limit(
+    engine: AsyncEngine, data_dir: Path, token: str, blocked: bool
+) -> None:
+    """Otherwise a read-only guest could guess the full token without limit."""
+    app = FastAPI(dependencies=[Depends(require_auth)])
+    register_error_handlers(app)
+    config = load_config(
+        env={
+            "AGGREGATO_TOKEN": TOKEN,
+            "AGGREGATO_READONLY_TOKEN": "readonly",
+            "AGGREGATO_DATA": str(data_dir),
+        }
+    )
+    register_auth(app, config=config, engine=engine)
+
+    @app.get("/probe")
+    async def probe() -> dict[str, bool]:
+        return {"read": True}
+
+    async with _from(app, "203.0.113.7") as client:
+        for _ in range(3):
+            await _guess(client, 10)
+            await client.get("/probe", headers={"Authorization": f"Bearer {token}"})
+        assert (await _guess(client, 1) == [429]) is blocked
+
+
+def test_the_limiter_forgets_the_client_idle_longest(clock: FrozenClock) -> None:
+    failures = auth_deps.AuthFailures()
+    for _ in range(auth_deps.AUTH_FAILURE_LIMIT):
+        failures.record("persistent", clock.now())
+    for number in range(auth_deps._MAX_TRACKED_CLIENTS - 1):
+        failures.record(f"client-{number}", clock.now())
+    failures.record("persistent", clock.now())
+    failures.record("one-more", clock.now())
+
+    assert failures.exhausted("persistent", clock.now())
+    assert len(failures._by_client) == auth_deps._MAX_TRACKED_CLIENTS
+
+
+# --- Signing out ----------------------------------------------------------------------------------
+
+
+async def test_signing_out_ends_the_session_for_every_copy_of_its_cookie(
+    app: FastAPI, client: httpx2.AsyncClient
+) -> None:
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    await client.post("/auth/session", headers=bearer)
+    copied = dict(client.cookies)
+
+    response = await client.delete(
+        "/auth/session", headers={CSRF_HEADER: client.cookies[CSRF_COOKIE]}
+    )
+
+    assert response.status_code == 204
+    assert not client.cookies
+    async with _from(app, "203.0.113.7") as thief, _from(app, "203.0.113.8") as elsewhere:
+        await elsewhere.post("/auth/session", headers=bearer)
+        thief.cookies.update(copied)
+        _assert_problem(await thief.get("/probe"), 401)
+        assert (await elsewhere.get("/probe")).status_code == 200
+
+
+async def test_signing_out_needs_the_csrf_header(client: httpx2.AsyncClient) -> None:
+    await client.post("/auth/session", headers={"Authorization": f"Bearer {TOKEN}"})
+    _assert_problem(await client.delete("/auth/session"), 403)
+    assert (await client.get("/probe")).status_code == 200
+
+
+async def test_signing_out_with_a_bearer_token_has_no_effect(client: httpx2.AsyncClient) -> None:
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await client.delete("/auth/session", headers=bearer)).status_code == 204
+    assert (await client.get("/probe", headers=bearer)).status_code == 200
+
+
+async def test_a_readonly_session_can_sign_out(readonly_client: httpx2.AsyncClient) -> None:
+    await readonly_client.post("/auth/session", headers={"Authorization": f"Bearer {READONLY}"})
+    response = await readonly_client.delete(
+        "/auth/session", headers={CSRF_HEADER: readonly_client.cookies[CSRF_COOKIE]}
+    )
+    assert response.status_code == 204
+    _assert_problem(await readonly_client.get("/auth/session"), 401)

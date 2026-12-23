@@ -1,4 +1,4 @@
-"""archive journey: merge, split, and undo through the identity services ."""
+"""Archive journey: merge, split, and undo through the identity services."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from aggregato.api.routes.identity import _restore
 from aggregato.db.schema import creators, entries, metadata, provider_items, work_credits, works
 from aggregato.db.search import sync_create_search_index
 from aggregato.ingest.merge import merge_works
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.undo import undo_operation
 from tests.unit._sync_connection import SyncConnectionAdapter
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -84,7 +84,7 @@ async def test_merge_split_and_undo_leave_no_archive_records_lost(
     async_conn = cast(AsyncConnection, conn)
     merge = await merge_works(async_conn, winner_id=winner, loser_ids=[loser], now=NOW)
     assert set((await conn.execute(select(entries.c.work_id))).scalars()) == {winner}
-    await _restore(conn, merge)
+    await undo_operation(async_conn, merge.id, now=NOW)
     assert set((await conn.execute(select(entries.c.work_id))).scalars()) == {winner, loser}
 
     creator = uuid.uuid4()
@@ -119,7 +119,7 @@ async def test_merge_split_and_undo_leave_no_archive_records_lost(
     assert (
         await conn.execute(select(work_credits.c.creator_id).where(work_credits.c.id == credit))
     ).scalar_one() == split.winner_id
-    await _restore(conn, split)
+    await undo_operation(async_conn, split.id, now=NOW)
     assert (
         await conn.execute(select(work_credits.c.creator_id).where(work_credits.c.id == credit))
     ).scalar_one() == creator

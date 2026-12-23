@@ -2,17 +2,19 @@
 
 The merge log keeps a JSON-safe copy of every row the operation changes.  This is deliberately a
 snapshot rather than a lossy "inverse" instruction: a merge can touch identifiers, provider items,
-and several kinds of child records. The merge log stores the prior rows needed for a guarded undo.
+and several kinds of child records. ``ingest/undo.py`` uses the prior rows to tell the identities
+apart again.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Set
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
-from fastapi.encoders import jsonable_encoder
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import Row, delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.db.schema import (
@@ -29,6 +31,7 @@ from aggregato.db.schema import (
 )
 from aggregato.db.search import SearchKind, rebuild_work_document, unindex_document
 from aggregato.domain.enums import ResolutionSubject
+from aggregato.ingest.unchanged import write_again
 
 
 async def merge_works(
@@ -37,7 +40,7 @@ async def merge_works(
     """Move every work-owned record to ``winner_id`` and retire the duplicates."""
     ids = _merge_ids(winner_id, loser_ids)
     await _require_rows(conn, works, ids, "work")
-    await _ensure_parent_merge_safe(conn, winner_id, set(loser_ids))
+    await ensure_acyclic_parents(conn, winner_id, without=set(loser_ids))
     snapshot = await _work_snapshot(conn, ids)
     losers = ids[1:]
     for loser in losers:
@@ -79,6 +82,8 @@ async def merge_works(
         await unindex_document(conn, SearchKind.WORK_TITLE, str(loser))
     await conn.execute(delete(works).where(works.c.id.in_(losers)))
     await rebuild_work_document(conn, winner_id)
+    # The items that moved may fill what the kept work leaves blank.
+    await write_again(conn, provider_items.c.work_id == winner_id)
     return await _log(conn, ResolutionSubject.WORK, "merge", winner_id, losers, None, snapshot, now)
 
 
@@ -150,13 +155,25 @@ async def _creator_snapshot(conn: AsyncConnection, ids: list[uuid.UUID]) -> dict
     )
 
 
+def json_row(row: Row[Any]) -> dict[str, Any]:
+    """A database row in the form the merge log stores. Undo turns it back into column values."""
+    return {name: _json_value(value) for name, value in row._mapping.items()}
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
+
+
 async def _snapshot(conn: AsyncConnection, sources: dict[str, tuple[Any, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for name, (table, condition) in sources.items():
-        result[name] = [
-            jsonable_encoder(dict(row._mapping))
-            for row in await conn.execute(select(table).where(condition))
-        ]
+        result[name] = [json_row(row) for row in await conn.execute(select(table).where(condition))]
     return result
 
 
@@ -201,14 +218,17 @@ async def _require_rows(
         raise LookupError(f"unknown {label}")
 
 
-async def _ensure_parent_merge_safe(
-    conn: AsyncConnection, winner_id: uuid.UUID, loser_ids: set[uuid.UUID]
+async def ensure_acyclic_parents(
+    conn: AsyncConnection, work_id: uuid.UUID, *, without: Set[uuid.UUID] = frozenset()
 ) -> None:
-    """Reject a merge that would make the winner its own ancestor."""
-    current: uuid.UUID | None = winner_id
+    """Raise ``ValueError`` if a work is its own ancestor, or descends from one of ``without``.
+
+    Merging an ancestor in ``without`` into the work would close such a loop.
+    """
+    current: uuid.UUID | None = work_id
     visited: set[uuid.UUID] = set()
     while current is not None:
-        if current in loser_ids:
+        if current in without:
             raise ValueError("cannot merge a work into one of its own ancestors")
         if current in visited:
             raise ValueError("work parent hierarchy already contains a cycle")

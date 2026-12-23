@@ -26,7 +26,7 @@ NEVER_RETRY: frozenset[ErrorClass] = frozenset(
         ErrorClass.STRUCTURE_CHANGED,
     }
 )
-"""The never-retry set . These skip the ladder entirely and go straight to ``degraded``."""
+"""The never-retry set. These skip the ladder entirely and go straight to ``degraded``."""
 
 _SERVER_ERROR_FLOOR = 500
 

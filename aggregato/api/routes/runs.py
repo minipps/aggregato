@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -19,6 +17,7 @@ from aggregato.api.clock import now as request_now
 from aggregato.api.deps import AuthContext, require_auth, require_operator, require_websocket_auth
 from aggregato.api.errors import ProblemError, error_type
 from aggregato.api.pagination import clamp_limit
+from aggregato.api.provider_store import installed_provider
 from aggregato.api.queries import fetch_page
 from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction
@@ -33,6 +32,9 @@ from aggregato.domain.enums import (
 )
 
 router = APIRouter(tags=["operations"])
+
+#: A run without its log and captured responses, which can be large and are read one at a time.
+_SUMMARY = [column for column in sync_runs.c if column.name not in {"log", "raw_responses"}]
 
 
 class SyncRun(BaseModel):
@@ -107,19 +109,18 @@ class IngestFailure(BaseModel):
     resolved_at: datetime | None = None
 
 
+class LastRunView(BaseModel):
+    """The latest recorded run, without claiming that the API checked credentials."""
+
+    status: RunStatus | None = None
+    error_class: ErrorClass | None = None
+    detail: str | None = None
+
+
 class ReplayResult(BaseModel):
     replayed: bool = False
     queued: bool = False
     job_id: int | None = None
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    return value if value is None or value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-def _required(value: datetime | None) -> datetime:
-    assert value is not None
-    return value
 
 
 @router.get("/sync/status", response_model=SyncSnapshot)
@@ -145,12 +146,7 @@ async def sync_socket(
     provider_id: str | None = None,
     lineage_id: uuid.UUID | None = None,
 ) -> None:
-    """Stream database-backed sync snapshots to a browser or another authenticated client.
-
-    The API and worker are separate processes, so this intentionally polls the durable row rather
-    than keeping an in-memory event bus.  A reconnect always receives a complete current snapshot,
-    and a worker restart cannot strand a websocket in an invented state.
-    """
+    """Stream database-backed sync snapshots to a browser or another authenticated client."""
     try:
         auth = await require_websocket_auth(websocket)
     except ProblemError:
@@ -160,37 +156,36 @@ async def sync_socket(
         await websocket.close(code=1008, reason="authentication required")
         return
 
-    await websocket.accept()
-    previous_state: str | None = None
-    try:
-        while True:
-            snapshot = await _snapshot(
-                websocket.app.state.engine,
-                generated_at=websocket.app.state.clock.now(),
-                provider_id=provider_id,
-                lineage_id=lineage_id,
-                readonly=auth.readonly,
-            )
-            state = json.dumps(
-                snapshot.model_dump(mode="json", exclude={"generated_at"}),
-                separators=(",", ":"),
-                sort_keys=True,
-            )
-            if state != previous_state:
-                payload = json.dumps(
-                    snapshot.model_dump(mode="json"), separators=(",", ":"), sort_keys=True
-                )
-                await websocket.send_text(payload)
-                previous_state = state
-            try:
-                async with asyncio.timeout(0.5):
-                    while (await websocket.receive())["type"] != "websocket.disconnect":
-                        pass
-            except TimeoutError:
-                continue
-            return
-    except (WebSocketDisconnect, RuntimeError, ConnectionError):
-        return
+    app = websocket.app
+    await app.state.live.stream(
+        websocket,
+        ("sync", provider_id, lineage_id, auth.readonly),
+        lambda: _snapshot(
+            app.state.engine,
+            generated_at=app.state.clock.now(),
+            provider_id=provider_id,
+            lineage_id=lineage_id,
+            readonly=auth.readonly,
+        ),
+    )
+
+
+@router.get("/sync/runs", response_model=PageResponse[SyncRun])
+async def list_runs(
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+    provider: str | None = None,
+    status: Annotated[list[RunStatus] | None, Query()] = None,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> PageResponse[SyncRun]:
+    """Return the attempts of every provider, newest first; ``lineage_id`` groups retries.
+
+    Connection checks are left out: they sync nothing, and ``Provider.last_check`` has the latest.
+    """
+    return await _runs(
+        request, auth, provider=provider, statuses=status, limit=limit, cursor=cursor
+    )
 
 
 @router.get("/providers/{id}/runs", response_model=PageResponse[SyncRun])
@@ -202,13 +197,25 @@ async def provider_runs(
     limit: int | None = None,
     cursor: str | None = None,
 ) -> PageResponse[SyncRun]:
-    """Return attempts newest-first; lineage and attempt make retry grouping explicit."""
-    query = select(sync_runs).where(
-        sync_runs.c.provider_id == id,
-        sync_runs.c.mode != str(FetchMode.CHECK),
-    )
-    if status is not None:
-        query = query.where(sync_runs.c.status == str(status))
+    """Return one provider's attempts, as :func:`list_runs` does."""
+    statuses = None if status is None else [status]
+    return await _runs(request, auth, provider=id, statuses=statuses, limit=limit, cursor=cursor)
+
+
+async def _runs(
+    request: Request,
+    auth: AuthContext,
+    *,
+    provider: str | None,
+    statuses: list[RunStatus] | None,
+    limit: int | None,
+    cursor: str | None,
+) -> PageResponse[SyncRun]:
+    query = select(*_SUMMARY).where(sync_runs.c.mode != str(FetchMode.CHECK))
+    if provider is not None:
+        query = query.where(sync_runs.c.provider_id == provider)
+    if statuses:
+        query = query.where(sync_runs.c.status.in_([str(status) for status in statuses]))
     async with transaction(request.app.state.engine) as conn:
         page = await fetch_page(
             conn,
@@ -223,6 +230,47 @@ async def provider_runs(
     return PageResponse(
         items=[_run(row, readonly=auth.readonly) for row in page.items],
         next_cursor=page.next_cursor,
+    )
+
+
+@router.get("/providers/{id}/last-run", response_model=LastRunView, tags=["providers"])
+async def latest_provider_run(
+    request: Request,
+    id: str,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> LastRunView:
+    """Report the provider's latest recorded run without contacting the platform.
+
+    A provider that has never run returns a null status with a "not yet known" detail. An actual
+    credential check, when needed, belongs in a durable worker request and is intentionally not
+    hidden behind this read endpoint.
+    """
+    engine: AsyncEngine = request.app.state.engine
+    installed_provider(request, id)
+
+    async with transaction(engine) as conn:
+        row = (
+            await conn.execute(
+                select(sync_runs.c.status, sync_runs.c.error_class, sync_runs.c.error_message)
+                .where(
+                    sync_runs.c.provider_id == id,
+                    sync_runs.c.mode != str(FetchMode.CHECK),
+                )
+                .order_by(sync_runs.c.started_at.desc(), sync_runs.c.id.desc())
+                .limit(1)
+            )
+        ).first()
+
+    if row is None:
+        return LastRunView(detail="this provider has not run yet")
+    status = RunStatus(row.status)
+    detail = row.error_message
+    if detail is None and status is RunStatus.SUCCESS:
+        detail = "last run completed without an error"
+    return LastRunView(
+        status=status,
+        error_class=ErrorClass(row.error_class) if row.error_class else None,
+        detail=None if auth.readonly else detail,
     )
 
 
@@ -412,7 +460,7 @@ async def _snapshot(
         provider_rows = list(await conn.execute(provider_query))
         run_rows = list(await conn.execute(run_query))
     return SyncSnapshot(
-        generated_at=_required(_aware(generated_at)),
+        generated_at=generated_at,
         providers=[
             SyncProviderState(
                 id=row.id,
@@ -420,7 +468,7 @@ async def _snapshot(
                 status=ProviderStatus(row.status),
                 requested_mode=row.requested_mode,
                 requested_lineage_id=row.requested_lineage_id,
-                next_run_at=_aware(row.next_run_at),
+                next_run_at=row.next_run_at,
             )
             for row in provider_rows
         ],
@@ -432,9 +480,9 @@ def _run(row: Any, *, readonly: bool = False) -> SyncRun:
     total = getattr(row, "progress_total", None)
     seen = int(row.items_seen or 0)
     percent = None if total is None else 100 if total == 0 else min(100, round(seen * 100 / total))
-    updated_at = _aware(getattr(row, "updated_at", None))
+    updated_at = getattr(row, "updated_at", None)
     if updated_at is None:
-        updated_at = _required(_aware(row.started_at))
+        updated_at = row.started_at
     return SyncRun(
         id=row.id,
         provider_id=row.provider_id,
@@ -443,8 +491,8 @@ def _run(row: Any, *, readonly: bool = False) -> SyncRun:
         mode=row.mode,
         status=RunStatus(row.status),
         phase=RunPhase(getattr(row, "phase", RunPhase.STARTING)),
-        started_at=_required(_aware(row.started_at)),
-        finished_at=_aware(row.finished_at),
+        started_at=row.started_at,
+        finished_at=row.finished_at,
         updated_at=updated_at,
         items_seen=seen,
         items_written=row.items_written,
@@ -452,12 +500,12 @@ def _run(row: Any, *, readonly: bool = False) -> SyncRun:
         progress_total=total,
         progress_percent=percent,
         checkpoint_count=int(getattr(row, "checkpoint_count", 0) or 0),
-        last_checkpoint_at=_aware(getattr(row, "last_checkpoint_at", None)),
+        last_checkpoint_at=getattr(row, "last_checkpoint_at", None),
         cursor_before=None if readonly else getattr(row, "cursor_before", None),
         cursor_after=None if readonly else getattr(row, "cursor_after", None),
         error_class=ErrorClass(row.error_class) if row.error_class else None,
         error_message=None if readonly else row.error_message,
-        next_retry_at=_aware(getattr(row, "next_retry_at", None)),
+        next_retry_at=getattr(row, "next_retry_at", None),
         log_excerpt=None if readonly else row.log_excerpt,
     )
 
@@ -471,8 +519,8 @@ def _failure(row: Any) -> IngestFailure:
         stage=IngestStage(row.stage),
         error=row.error,
         raw_payload=row.raw_payload,
-        created_at=_required(_aware(row.created_at)),
-        resolved_at=_aware(row.resolved_at),
+        created_at=row.created_at,
+        resolved_at=row.resolved_at,
     )
 
 

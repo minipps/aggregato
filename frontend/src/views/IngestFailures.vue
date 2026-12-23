@@ -1,27 +1,46 @@
 <script setup lang="ts">
+/** Records a provider sent that could not be stored, kept until a retry works. */
 import { ref, watch } from 'vue'
 
-import { ingestFailures, replayFailure } from '@/api/client'
+import { refreshAttention } from '@/api/attention'
+import { ingestFailures, replayFailure, toProblem } from '@/api/client'
+import { providerName } from '@/api/providerNames'
 import { readonlyAccess } from '@/api/session'
-import type { IngestFailure } from '@/api/types'
+import type { IngestFailure, Problem } from '@/api/types'
 import { usePaged } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
-import LoadingState from '@/components/LoadingState.vue'
+import PagedList from '@/components/PagedList.vue'
+import TimeAgo from '@/components/TimeAgo.vue'
+
+const STAGES: Record<IngestFailure['stage'], string> = {
+  fetch: 'fetching it',
+  validate: 'checking it',
+  normalize: 'reading it',
+  write: 'storing it',
+}
 
 const failures = usePaged<IngestFailure>(() => readonlyAccess.value === false
   ? ingestFailures()
   : { next: async () => ({ items: [], done: true }) })
 const busy = ref<number | null>(null)
+/** The records already waiting for another try. */
+const queued = ref<number[]>([])
+const refused = ref<{ id: number; problem: Problem } | undefined>()
 watch(readonlyAccess, (canReadPayloads) => {
   if (canReadPayloads === false) void failures.restart()
 })
-async function replay(id: number): Promise<void> {
+
+async function retry(id: number): Promise<void> {
   if (readonlyAccess.value !== false || busy.value !== null) return
   busy.value = id
+  refused.value = undefined
   try {
     await replayFailure(id)
-    await failures.restart()
+    queued.value = [...queued.value, id]
+    void refreshAttention()
+  } catch (caught) {
+    refused.value = { id, problem: toProblem(caught) }
   } finally {
     busy.value = null
   }
@@ -30,55 +49,68 @@ async function replay(id: number): Promise<void> {
 
 <template>
   <section>
-    <div class="bento">
-      <section class="card card--accent span-3">
-        <div class="card__head">
-          <span class="card__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M12 8v5m0 3h.01M10.3 3.9 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-            </svg>
-          </span>
-          <h1>Ingest failures</h1>
-        </div>
-        <p>Records a provider handed over that could not be stored. The payload is kept so it can be replayed.</p>
-      </section>
-
-      <section class="card" aria-labelledby="failures-count">
-        <p id="failures-count" class="metric-label">Retained</p>
-        <p class="metric">{{ readonlyAccess === false ? failures.items.value.length : '—' }}</p>
-      </section>
-    </div>
+    <header class="page-head"><h1>Failed records</h1></header>
 
     <EmptyState
       v-if="readonlyAccess !== false"
-      title="Operator access required"
-      detail="Ingest failure payloads are available only to an operator."
+      title="Only for the owner"
+      detail="Failed records hold what a provider sent, which can be private. Sign in with the full token to see them."
     />
-    <LoadingState v-else-if="failures.loading.value" label="Loading retained records…" />
-    <ErrorState v-else-if="failures.error.value" :problem="failures.error.value" retryable @retry="failures.loadMore()" />
-    <EmptyState v-else-if="failures.items.value.length === 0" title="Nothing to replay" detail="No unresolved ingest failures." />
-    <template v-else>
-      <ul class="bento">
-        <!-- Newest failure across the full row; the rest pair up two to a row. -->
-        <li
-          v-for="(failure, index) in failures.items.value"
-          :key="failure.id"
-          :class="['card', index === 0 ? 'span-4' : 'span-2']"
-        >
-          <h2 class="card__title">{{ failure.provider_id }} · {{ failure.stage }}</h2>
-          <p class="note note--danger">{{ failure.error }}</p>
-          <details>
-            <summary>Stored payload</summary>
-            <pre>{{ JSON.stringify(failure.raw_payload, null, 2) }}</pre>
-          </details>
-          <p v-if="readonlyAccess === false" class="actions">
-            <button type="button" :disabled="busy === failure.id" @click="replay(failure.id)">Replay after provider fix</button>
-          </p>
-        </li>
-      </ul>
-      <p v-if="!failures.done.value" class="actions">
-        <button type="button" @click="failures.loadMore()">Load more</button>
-      </p>
-    </template>
+    <PagedList v-else :page="failures" loading="Loading failed records…">
+      <template #default="{ items }">
+        <p class="muted failures__note">
+          These could not be stored, so they are kept here. An update of Aggregato may be able to read them: try again after one.
+        </p>
+        <ul class="card rows">
+          <li v-for="failure in items" :key="failure.id" class="failure">
+            <h2>{{ providerName(failure.provider_id) }} <span class="muted">failed while {{ STAGES[failure.stage] }}, <TimeAgo :at="failure.created_at" /></span></h2>
+            <p class="failure__error">{{ failure.error }}</p>
+            <p v-if="queued.includes(failure.id)" role="status">Waiting for another try. It leaves this list once it is stored.</p>
+            <ErrorState v-if="refused?.id === failure.id" :problem="refused.problem" />
+            <details>
+              <summary>What was sent</summary>
+              <pre>{{ JSON.stringify(failure.raw_payload, null, 2) }}</pre>
+            </details>
+            <p class="actions">
+              <button type="button" :disabled="busy !== null || queued.includes(failure.id)" @click="retry(failure.id)">Try again</button>
+            </p>
+          </li>
+        </ul>
+      </template>
+      <template #empty><EmptyState title="No failed records" detail="Everything the providers sent has been stored." /></template>
+    </PagedList>
   </section>
 </template>
+
+<style scoped>
+.failure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.failures__note {
+  margin: 0;
+}
+
+.failure h2 {
+  color: var(--text);
+}
+
+.failure h2 .muted {
+  font-weight: 400;
+}
+
+.failure p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.failure__error {
+  color: var(--danger);
+}
+
+.failure pre {
+  margin-top: var(--space-2);
+}
+</style>

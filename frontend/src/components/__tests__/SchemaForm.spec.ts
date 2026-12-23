@@ -36,6 +36,23 @@ describe('SchemaForm', () => {
     expect(wrapper.text()).toContain('Stored locally.')
   })
 
+  it('explains and names every field, also one that may stay empty', () => {
+    const wrapper = mount(SchemaForm, {
+      props: {
+        schema: {
+          required: ['client_id'],
+          properties: {
+            client_id: { type: 'string' },
+            rss_url: { anyOf: [{ type: 'string', description: 'Overrides the username.' }, { type: 'null' }], default: null },
+          },
+        },
+      },
+    })
+    expect(wrapper.findAll('label').map((label) => label.text())).toEqual(['Client ID', 'RSS URL optional'])
+    expect(wrapper.get('#config-rss_url-help').text()).toBe('Overrides the username.')
+    expect(wrapper.get('#config-rss_url').attributes('aria-describedby')).toBe('config-rss_url-help')
+  })
+
   it('emits initial defaults and preserves an explicit null default', () => {
     const wrapper = mount(SchemaForm, { props: { schema } })
     const emitted = wrapper.emitted('update:modelValue')?.[0]?.[0]
@@ -118,6 +135,36 @@ describe('SchemaForm', () => {
     expect(form.checkValidity()).toBe(false)
     await wrapper.get('#config-choice').setValue('0')
     expect(form.checkValidity()).toBe(true)
+  })
+
+  it('keeps a saved secret out of the model until it is replaced', async () => {
+    const wrapper = mount(SchemaForm, { props: { schema, saved: ['token'] } })
+    const token = wrapper.get('#config-token')
+    const latest = () => wrapper.emitted('update:modelValue')?.at(-1)?.[0]
+
+    expect(token.attributes('required')).toBeUndefined()
+    expect(token.attributes('placeholder')).toContain('Saved')
+    expect(latest()).not.toHaveProperty('token')
+    await token.setValue('new')
+    expect(latest()).toMatchObject({ token: 'new' })
+    await token.setValue('')
+    expect(latest()).not.toHaveProperty('token')
+  })
+
+  it('removes a saved secret only on request, and only when it is optional', async () => {
+    const wrapper = mount(SchemaForm, {
+      props: { schema: { ...schema, required: ['choice'] }, saved: ['token'] },
+    })
+    const remove = wrapper.get('.schema-form__remove input')
+    const latest = () => wrapper.emitted('update:modelValue')?.at(-1)?.[0]
+
+    await remove.setValue(true)
+    expect(latest()).toMatchObject({ token: null })
+    await remove.setValue(false)
+    expect(latest()).not.toHaveProperty('token')
+
+    const needed = mount(SchemaForm, { props: { schema, saved: ['token'] } })
+    expect(needed.find('.schema-form__remove').exists()).toBe(false)
   })
 
   it('emits submit so a parent can persist schema-driven settings', async () => {

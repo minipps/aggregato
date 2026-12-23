@@ -19,8 +19,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 
+from aggregato import __version__
 from aggregato.api.deps import CSRF_HEADER, register_auth, require_auth
 from aggregato.api.errors import register_error_handlers
+from aggregato.api.live import LiveSnapshots
 from aggregato.api.routes import (
     auth,
     creators,
@@ -29,12 +31,14 @@ from aggregato.api.routes import (
     health,
     identity,
     images,
+    imports,
     now_playing,
     opinions,
     providers,
     resolution,
     runs,
     stats,
+    sync_requests,
     works,
 )
 from aggregato.api.routes import settings as settings_routes
@@ -47,6 +51,15 @@ from aggregato.logging import configure_logging
 log = logging.getLogger(__name__)
 
 API_PREFIX = "/api/v1"
+_DOCS_PATH = f"{API_PREFIX}/docs"
+
+_CONTENT_POLICY = (
+    "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; "
+    "object-src 'none'; img-src 'self' data:; connect-src 'self'; script-src 'self'{docs}; "
+    "style-src 'self'{docs}"
+)
+"""Everything the SPA needs is its own file, so no page may run inline code or load a CDN's. The
+one exception is the API reference, which FastAPI generates that way."""
 
 
 def create_app(
@@ -89,14 +102,18 @@ def create_app(
 
     app = FastAPI(
         title="Aggregato",
-        version="1.0.0",
+        version=__version__,
         lifespan=lifespan,
         # Apply authentication to every route by default; public routes opt out explicitly.
         dependencies=[Depends(require_auth)],
-        docs_url=f"{API_PREFIX}/docs",
+        docs_url=_DOCS_PATH,
+        # A second viewer of the same document, which would need the relaxed content policy too.
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         openapi_url=f"{API_PREFIX}/openapi.json",
     )
     app.state.clock = clock
+    app.state.live = LiveSnapshots()
 
     register_error_handlers(app)
     register_auth(app, config=settings, engine=engine)
@@ -114,6 +131,8 @@ def create_app(
     app.include_router(images.router, prefix=API_PREFIX)
     app.include_router(now_playing.router, prefix=API_PREFIX)
     app.include_router(providers.router, prefix=API_PREFIX)
+    app.include_router(sync_requests.router, prefix=API_PREFIX)
+    app.include_router(imports.router, prefix=API_PREFIX)
     app.include_router(runs.router, prefix=API_PREFIX)
     app.include_router(stats.router, prefix=API_PREFIX)
     app.include_router(export.router, prefix=API_PREFIX)
@@ -135,6 +154,12 @@ def _add_security_headers(app: FastAPI) -> None:
             # the URL, and the browser reuses it for the CDN's TTL, so a page reloaded after a write
             # shows stale data. Routes with a deliberate policy (cached images) keep their own.
             response.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/assets/") and response.status_code < 400:
+            # Vite puts a hash of the content in the name, so a file never changes under its name.
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        else:
+            # The page naming those files does change, with every release.
+            response.headers.setdefault("Cache-Control", "no-cache")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -143,9 +168,11 @@ def _add_security_headers(app: FastAPI) -> None:
         )
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; "
-            "img-src 'self' data:; connect-src 'self'; script-src 'self' 'unsafe-inline' "
-            "https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+            _CONTENT_POLICY.format(
+                docs=" 'unsafe-inline' https://cdn.jsdelivr.net"
+                if request.url.path == _DOCS_PATH
+                else ""
+            ),
         )
         return response
 

@@ -92,8 +92,7 @@ class SerializdConfig(BaseModel):
         min_length=1,
         description=(
             "Bearer token from the tvproject_credentials browser cookie for your own Serializd "
-            "account. Use a ${ENV_VAR} reference; the provider never logs in or accepts an "
-            "email/password."
+            "account. The provider never logs in or accepts an email or password."
         ),
         json_schema_extra={"writeOnly": True, "x-aggregato-public": False},
     )

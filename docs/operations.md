@@ -68,8 +68,9 @@ revision whose file is not in the running image — usually a revision that was 
 deleted or renumbered in the checkout. Nothing is wrong with the data. Restore the missing revision
 file, matching that id, and restart. Do not "fix" it by stamping the database backwards. A failed
 migration can leave another timestamped pre-migration backup on each restart while work is still
-pending. A container left crash-looping can therefore fill `/data`; once it is healthy, review and
-remove surplus copies yourself, keeping a backup from before the migration.
+pending. A scheduler that keeps failing is restarted less and less often, up to five minutes apart,
+but it can still fill `/data` if left alone, and so can a container that restarts as a whole. Once it
+is healthy, review and remove surplus copies yourself, keeping a backup from before the migration.
 
 **A migration applied cleanly but rows are missing.** The likeliest cause on SQLite is a table
 rebuild that cascaded into child tables ([migration rules](data-model.md#migrations)). Roll back to
@@ -113,7 +114,9 @@ provider-item and ingest-failure payloads; it is not physical database usage and
 and other overhead. `database_bytes` sums the active on-disk SQLite database and its `-wal` and
 `-shm` files. It reports zero for PostgreSQL and in-memory SQLite. Image-cache bytes come from the
 cached image sizes recorded by the service. Turning off image caching returns a local placeholder
-immediately; the cleanup worker then removes cached image rows and files. Portable archives omit
+immediately; the cleanup worker then removes the image files. Small copies for lists are kept in
+`thumbnails` beside `images`; they are made again when needed, so neither the reported size nor a
+backup includes them. Portable archives omit
 ingest-failure payloads and diagnostics; keep a private full database backup if that evidence must
 be retained.
 
@@ -152,6 +155,18 @@ store those responses and serve them to anyone requesting the same URL, without 
 `/api/` from caching on the CDN as well: on Cloudflare, add a Cache Rule matching
 `starts_with(http.request.uri.path, "/api/")` for the instance's hostname, set it to *Bypass cache*,
 and order it after any rule that caches the host. Purge the hostname after adding it.
+
+## Behind a reverse proxy
+
+The frontend container passes the client's address and scheme to the API. The API uses the address to
+limit wrong tokens (20 a minute for each client; signed-in browsers are never limited) and the scheme
+to mark cookies `Secure`. A reverse proxy in front must send `X-Forwarded-For` and
+`X-Forwarded-Proto`, as Caddy, Traefik, and Cloudflare Tunnel do by default. It must connect from a
+private address, which a proxy on the same host or Docker network does.
+
+`docker/compose.yml` makes the API trust the frontend container through
+`AGGREGATO_FORWARDED_ALLOW_IPS`. With an older copy of that file, or your own, set it to the range of
+the Docker network. Otherwise all clients share one limit.
 
 ## Provider configuration in Docker
 

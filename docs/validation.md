@@ -71,9 +71,20 @@ rejected. The CLI reports duplicate transitive versions required by incompatible
 ranges; these are retained rather than forced through overrides. Its advisory warnings make
 `analyze` exit nonzero; `npm run lint` is the enforced CI gate.
 
-The production build's total individually gzipped output measured 79,799 bytes before this
-refresh and 79,858 bytes after it (+0.07%), within the 10% regression limit. Measure after
-`npm run build` with:
+The production build's total individually gzipped output is the page-size budget. Its baseline has
+been raised twice, both times past the 10% limit:
+
+| Build | Total | Fonts | Scripts | Styles |
+|---|---:|---:|---:|---:|
+| Before the self-hosted typeface | 79,799 | 0 | not recorded | not recorded |
+| 1.2.4 | 125,671 | 41,287 | 75,592 | 8,296 |
+| Rebuilt interface, the current baseline | 148,561 | 41,287 | 93,214 | 13,460 |
+
+The first rise is the typeface, bundled so that the interface never asks a third party for it. It was
+not recorded when it happened. The second, 18% over 1.2.4, is what the rebuilt pages do: guided
+provider setup, statistics by year, merging and undoing with a choice of works, described matches,
+a phone menu, and a light theme. No dependency was added for it. Each page is its own file, so a visit
+loads only the pages that are opened. Measure after `npm run build` with:
 
 ```bash
 python - <<'PY'

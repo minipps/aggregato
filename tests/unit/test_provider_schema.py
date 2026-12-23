@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from aggregato.api.errors import ProblemError
-from aggregato.api.routes.providers import _public_settings
+from aggregato.api.provider_view import _public_settings
+from aggregato.providers.settings import split_settings
 from aggregato.providers.settings import validate_settings as _validate_settings
 
 
@@ -111,3 +112,35 @@ def test_nullable_scalar_and_enum_constraints_are_validated() -> None:
     assert "settings.state must be one of ['new', 'done']" in errors
     assert "settings.limit must be at least 1" in errors
     assert "settings.note must contain at least 2 characters" in errors
+
+
+def test_credentials_are_separated_by_their_schema_or_their_name() -> None:
+    nullable = {"anyOf": [{"type": "string", "format": "password"}, {"type": "null"}]}
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "username": {"type": "string", "x-aggregato-public": True},
+            "pages": {"type": "integer"},
+            "cookie": {"type": "string", "writeOnly": True},
+            "pin": {"type": "integer", "x-aggregato-public": False},
+            "sign_in": nullable,
+            "unused": nullable,
+            # The author forgot to mark it, but the name leaves no doubt.
+            "API-Key": {"type": "string"},
+        },
+    }
+    settings = {
+        "username": "someone",
+        "pages": 5,
+        "cookie": "c",
+        "pin": 1234,
+        "sign_in": "s",
+        "unused": None,
+        "API-Key": "k",
+    }
+
+    plain, credentials = split_settings(schema, settings)
+
+    assert plain == {"username": "someone", "pages": 5, "unused": None}
+    assert credentials == {"cookie": "c", "pin": "1234", "sign_in": "s", "API-Key": "k"}

@@ -72,14 +72,14 @@ DEFAULT_BASE_URL = "https://api.listenbrainz.org"
 
 PAGE_SIZE = 100
 """Listens per request. The endpoint permits up to 1000; a smaller page means a crash loses less
-work, because the checkpoint boundary is the page ."""
+work, because the checkpoint boundary is the page."""
 
 _ARTIST_ID_KEYS = frozenset({"artist_mbids", "artist_msid"})
 """Identifier keys that belong to a *creator*, not to the work — filed as creator ids instead."""
 
 _ID_KEY_SUFFIXES = ("_mbid", "_mbids", "_msid", "_msids", "_id", "_ids")
 """What an identifier key looks like in this payload. A suffix rule rather than a fixed list, so an
-identifier a future ListenBrainz release adds is extracted the day it appears ."""
+identifier a future ListenBrainz release adds is extracted the day it appears."""
 
 _ID_NAMESPACES: Mapping[str, str] = {
     "recording_mbid": "mbid_recording",
@@ -95,7 +95,7 @@ _ID_NAMESPACES: Mapping[str, str] = {
 
 Anything else is retained under the registered ``listenbrainz`` namespace with its source key
 embedded in the value. That preserves forward-compatible identifiers without allowing a payload to
-invent a new core namespace .
+invent a new core namespace.
 """
 
 
@@ -114,8 +114,7 @@ class ListenBrainzConfig(BaseModel):
     )
     token: SecretStr = Field(
         min_length=1,
-        description="ListenBrainz user token, from Settings on the server. Use a ${ENV_VAR} "
-        "reference to keep it out of the config file.",
+        description="ListenBrainz user token, from Settings on the server.",
     )
     base_url: str = Field(
         default=DEFAULT_BASE_URL,
@@ -268,7 +267,7 @@ class ListenBrainzProvider:
 
         Returns:
             A ``NormalizedBatch`` — identical on every call for the same input. Every identifier in
-            the payload is extracted  and ``role_raw`` keeps the platform's own field name
+            the payload is extracted, and ``role_raw`` keeps the platform's own field name
             verbatim.
 
         Raises:
@@ -315,7 +314,7 @@ class ListenBrainzProvider:
             return CheckResult(ok=False, error_class=exc.error_class, detail=str(exc))
         except Exception as exc:
             # Deliberately broad, and it cannot be narrower here: naming `httpx2.TransportError`
-            # would mean importing httpx2, which the  import contract forbids in a provider
+            # would mean importing httpx2, which the import contract forbids in a provider
             # package. `check` is a diagnostic the operator asked for (contract §1), so a DNS
             # failure has to come back as the answer rather than as a crash in the settings UI.
             return CheckResult(
@@ -464,10 +463,10 @@ def _normalize_item(listen: Mapping[str, Any], *, native_id: str | None = None) 
             NormalizedCredit(
                 creator_name=name,
                 # ListenBrainz does not say whether an artist is a person or a band, and guessing
-                # from the name is exactly the kind of invention  forbids.
+                # from the name would invent a fact the platform never stated.
                 creator_kind=CreatorKind.UNKNOWN,
                 role=Role.PERFORMER,
-                # The platform's own term for this field, verbatim : ListenBrainz has no word for
+                # The platform's own term for this field, verbatim: ListenBrainz has no word for
                 # the relationship beyond the key it files the name under.
                 role_raw=artist_field,
                 position=position,

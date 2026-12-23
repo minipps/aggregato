@@ -125,8 +125,7 @@ class YouTubeMusicConfig(BaseModel):
         description=(
             "Full Cookie request-header value from an authenticated POST to "
             "music.youtube.com/browse. The provider needs the __Secure-3PAPISID cookie to "
-            "authorize history requests. Use a ${ENV_VAR} reference to keep the browser session "
-            "out of the config file."
+            "authorize history requests."
         ),
     )
     auth_user: str = Field(

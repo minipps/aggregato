@@ -1,4 +1,4 @@
-"""snapshots preserve all rows touched by a merge or split ."""
+"""Snapshots preserve all rows touched by a merge or split."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, select
 
-from aggregato.api.routes.identity import _restore
 from aggregato.db.schema import creators, merge_log, metadata, work_credits, works
 from aggregato.db.search import sync_create_search_index
 from aggregato.ingest.merge import merge_works
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.undo import undo_operation
 from tests.unit._sync_connection import SyncConnectionAdapter
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -52,7 +52,7 @@ async def test_work_merge_snapshot_restores_the_original_rows(conn: SyncConnecti
     winner, loser = await add_work(conn, "Winner"), await add_work(conn, "Loser")
     log = await merge_works(conn, winner_id=winner, loser_ids=[loser], now=NOW)
     assert set((await conn.execute(select(works.c.id))).scalars()) == {winner}
-    await _restore(conn, log)
+    await undo_operation(conn, log.id, now=NOW)
     assert set((await conn.execute(select(works.c.id))).scalars()) == {winner, loser}
 
 
@@ -87,6 +87,6 @@ async def test_creator_split_snapshot_restores_exact_selected_credits(
         conn, creator_id=creator, credit_ids=[credit_id], new_name="Other", now=NOW
     )
     assert (await conn.execute(select(work_credits.c.creator_id))).scalar_one() == log.winner_id
-    await _restore(conn, log)
+    await undo_operation(conn, log.id, now=NOW)
     assert (await conn.execute(select(work_credits.c.creator_id))).scalar_one() == creator
     assert (await conn.execute(select(merge_log.c.id))).scalar_one() == log.id

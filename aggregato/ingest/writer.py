@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -28,15 +28,20 @@ from aggregato.db.schema import (
     work_credits,
     works,
 )
-from aggregato.db.search import SearchKind, index_document, rebuild_work_document
+from aggregato.db.search import (
+    SearchKind,
+    index_document,
+    rebuild_work_document,
+    unindex_reviews,
+)
 from aggregato.db.upsert import upsert_stmt
 from aggregato.domain.enums import Confidence, IngestStage
 from aggregato.domain.families import family_of
 from aggregato.domain.identifiers import canonicalize_identifier
-from aggregato.domain.models import NormalizedBatch, RawRecord
+from aggregato.domain.models import NormalizedBatch, NormalizedWork, RawRecord
 from aggregato.domain.ratings import RatingScale, normalize_rating
 from aggregato.domain.subject_ref import SubjectRef, validate_subject_ref
-from aggregato.images.cache import register_source_on_connection
+from aggregato.images.cache import register_source
 from aggregato.ingest.failures import capture_failure
 from aggregato.ingest.resolve_creator import CreatorResolutionMemo, resolve_creators
 from aggregato.ingest.resolve_queue import (
@@ -45,6 +50,7 @@ from aggregato.ingest.resolve_queue import (
 )
 from aggregato.ingest.resolve_work import WorkResolution, resolve_work
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.unchanged import mark_seen, record_hash, write_again, written_hashes
 
 
 @dataclass
@@ -53,6 +59,9 @@ class WriteCounts:
 
     seen: int = 0
     written: int = 0
+    """Records that were new or had changed."""
+    unchanged: int = 0
+    """Records the archive already held exactly as reported, and which were only marked as seen."""
     failed: int = 0
     entries_written: int = 0
     entries_retracted: int = 0
@@ -106,6 +115,12 @@ async def infer_deletes(
         .where(opinions.c.provider_item_id.in_(stale_items), opinions.c.deleted_at.is_(None))
         .values(deleted_at=seen_since)
     )
+    # Should the source report one of them again, unchanged, its facts have to come back.
+    await write_again(
+        conn,
+        provider_items.c.provider_id == provider_id,
+        provider_items.c.last_seen_at < seen_since,
+    )
     return result.rowcount
 
 
@@ -152,6 +167,8 @@ async def write_batches(
 ) -> WriteCounts:
     """Write every batch, capturing the ones that fail without stopping.
 
+    A record that says exactly what its item was last written from is only marked as seen.
+
     Args:
         conn: Connection inside the caller's transaction. Accepted records remain pending for the
             caller to commit; a rejected record is rolled back to its savepoint and gets a failure
@@ -159,14 +176,26 @@ async def write_batches(
         ctx: Provider, run, and clock context.
         records: Pairs of the raw record and what ``normalize`` made of it. The raw record is needed
             because ``provider_items.raw_payload`` stores it as the replay source.
+        replace_existing: Retire each item's old facts first, and write it even when unchanged.
 
     Returns:
         Counts for the run row.
     """
     counts = WriteCounts()
     creator_memo: CreatorResolutionMemo = {}
+    stored = (
+        {}
+        if replace_existing
+        else await written_hashes(conn, ctx.provider_id, {raw.native_id for raw, _ in records})
+    )
+    unchanged: list[str] = []
     for raw, batch in records:
         counts.seen += 1
+        content_hash = record_hash(ctx.schema_version, raw, batch)
+        if stored.get(raw.native_id) == content_hash:
+            counts.unchanged += 1
+            unchanged.append(raw.native_id)
+            continue
         # Resolution creates rows as it goes and caches the result for the rest of the batch. Keep
         # both effects record-local until the savepoint commits: a later rating/index failure must
         # not leave either a rolled-back creator id in the memo or a partial relational graph.
@@ -180,13 +209,14 @@ async def write_batches(
         failure_stage = IngestStage.VALIDATE
         failure_error: BaseException | None = None
         try:
-            await _write_one(
+            outdated = await _write_one(
                 conn,
                 ctx,
                 raw,
                 batch,
                 counts,
                 ChainMap(record_memo, creator_memo),
+                content_hash=content_hash,
                 replace_existing=replace_existing,
             )
         except (ValidationRejection, ValueError) as exc:
@@ -202,6 +232,9 @@ async def write_batches(
             await savepoint.commit()
             creator_memo.update(record_memo)
             counts.written += 1
+            stored[raw.native_id] = content_hash
+            for native_id in outdated:
+                stored.pop(native_id, None)
             continue
 
         # One poisoned record must never cost the operator the rest of the run. The savepoint is
@@ -224,6 +257,7 @@ async def write_batches(
             native_id=raw.native_id,
         )
         counts.failure_ids.append(failure_id)
+    await mark_seen(conn, ctx.provider_id, unchanged, now=ctx.now)
     return counts
 
 
@@ -235,9 +269,14 @@ async def _write_one(
     counts: WriteCounts,
     creator_memo: CreatorResolutionMemo,
     *,
+    content_hash: str,
     replace_existing: bool = False,
-) -> None:
-    """Write one normalized batch. Raises rather than half-writing."""
+) -> list[str]:
+    """Write one normalized batch. Raises rather than half-writing.
+
+    Returns the native ids of other items this one took an event from: what is stored for those no
+    longer is what their record says.
+    """
     batch = _canonicalize_batch_identifiers(batch)
     _validate(ctx, batch)
     retired_work_ids = (
@@ -263,37 +302,15 @@ async def _write_one(
         else await resolve_work(conn, batch, now=ctx.now)
     )
     work_id = resolution.work_id
-    if existing_work_id is not None:
-        # A provider correcting its own existing item may update the canonical title. A new
-        # provider's assertion must remain a provider-item title, otherwise a second source would
-        # silently overwrite the archive's established canonical name.
-        work_values: dict[str, object] = {
-            "title": batch.work.title,
-            "sort_title": sort_title_for(batch.work.title),
-            "updated_at": ctx.now,
-        }
-        if batch.work.original_title is not None:
-            work_values["original_title"] = batch.work.original_title
-        if batch.work.release_year is not None:
-            work_values["release_year"] = batch.work.release_year
-        if batch.work.sequence_number is not None:
-            work_values["sequence_number"] = batch.work.sequence_number
-        if batch.work.image_url is not None:
-            work_values["image_url"] = batch.work.image_url
-        if batch.work.metadata:
-            work_values["metadata"] = batch.work.metadata
-        await conn.execute(update(works).where(works.c.id == work_id).values(work_values))
-    item_id = await _upsert_provider_item(conn, ctx, raw, batch, work_id)
-    if batch.work.image_url:
-        # Backfill artwork onto a work this run did not create: a matched, manually linked, or
-        # pre-artwork-support work carries NULL forever otherwise. Only when NULL — an existing
-        # URL is another provider's stated payload, and resync must not churn it.
+    item_id = await _upsert_provider_item(conn, ctx, raw, batch, work_id, content_hash)
+    if resolution.created:
         await conn.execute(
-            update(works)
-            .where(works.c.id == work_id, works.c.image_url.is_(None))
-            .values(image_url=batch.work.image_url, updated_at=ctx.now)
+            update(works).where(works.c.id == work_id).values(canonical_item_id=item_id)
         )
-        await register_source_on_connection(conn, batch.work.image_url)
+    else:
+        await _update_canonical_fields(conn, ctx, work_id, item_id, batch.work)
+    if batch.work.image_url:
+        await register_source(conn, batch.work.image_url)
     await queue_work_ambiguity(
         conn,
         provider_id=ctx.provider_id,
@@ -348,9 +365,24 @@ async def _write_one(
             )
         )
 
+    event_ids = [entry.native_id for entry in batch.entries if entry.native_id is not None]
+    outdated = (
+        await write_again(
+            conn,
+            provider_items.c.id.in_(
+                select(entries.c.provider_item_id).where(
+                    entries.c.provider_id == ctx.provider_id,
+                    entries.c.native_id.in_(event_ids),
+                    entries.c.provider_item_id != item_id,
+                )
+            ),
+        )
+        if event_ids
+        else []
+    )
     for entry in batch.entries:
-        if await _upsert_entry(conn, ctx, work_id, item_id, entry):
-            counts.entries_written += 1
+        await _upsert_entry(conn, ctx, work_id, item_id, entry)
+        counts.entries_written += 1
     if batch.retracts_entries:
         counts.entries_retracted += await _retract_entries(conn, item_id, now=ctx.now)
 
@@ -370,6 +402,51 @@ async def _write_one(
                 f"{item_id}:{position}",
                 opinion.review_text,
             )
+    return outdated
+
+
+#: The canonical fields an item may leave unstated, and which another item may then fill.
+OPTIONAL_WORK_FIELDS = (
+    "original_title",
+    "release_year",
+    "sequence_number",
+    "image_url",
+    "metadata",
+)
+
+
+async def _update_canonical_fields(
+    conn: AsyncConnection,
+    ctx: WriteContext,
+    work_id: uuid.UUID,
+    item_id: int,
+    stated: NormalizedWork,
+) -> None:
+    """Apply what one item says about a work, without letting items overwrite each other.
+
+    The item that created the work corrects any field it states. Every other item, from whichever
+    provider, only fills a blank: otherwise two sources sharing a work take turns renaming it on
+    each resync, and one the operator merged in replaces the title they kept. The other items' own
+    wording stays on ``provider_items.title_as_given``. A work that already agrees is not written.
+    """
+    row = (await conn.execute(select(works).where(works.c.id == work_id))).one()
+    owns = row.canonical_item_id == item_id
+    changes: dict[str, object] = {}
+    if owns and row.title != stated.title:
+        changes["title"] = stated.title
+        changes["sort_title"] = sort_title_for(stated.title)
+    for name in OPTIONAL_WORK_FIELDS:
+        value = getattr(stated, name)
+        current = getattr(row, name)
+        # An empty mapping is as unstated as None: metadata is NOT NULL and defaults to ``{}``.
+        if value in (None, {}) or value == current:
+            continue
+        if owns or current in (None, {}):
+            changes[name] = value
+    if changes:
+        await conn.execute(
+            update(works).where(works.c.id == work_id).values(**changes, updated_at=ctx.now)
+        )
 
 
 async def _retire_replay_derivatives(
@@ -398,10 +475,7 @@ async def _retire_replay_derivatives(
         .where(opinions.c.provider_item_id == item_id, opinions.c.deleted_at.is_(None))
         .values(deleted_at=ctx.now)
     )
-    await conn.execute(
-        text("DELETE FROM search_index WHERE kind = :kind AND ref_id LIKE :ref_prefix"),
-        {"kind": str(SearchKind.REVIEW_TEXT), "ref_prefix": f"{item_id}:%"},
-    )
+    await unindex_reviews(conn, item_id)
     return {row.work_id} if row.work_id is not None else set()
 
 
@@ -487,6 +561,7 @@ async def _upsert_provider_item(
     raw: RawRecord,
     batch: NormalizedBatch,
     work_id: uuid.UUID,
+    content_hash: str,
 ) -> int:
     """Insert or refresh the provider item. ``(provider_id, native_id)`` is the idempotency key."""
     await conn.execute(
@@ -503,6 +578,7 @@ async def _upsert_provider_item(
                     "schema_version": ctx.schema_version,
                     "first_seen_at": ctx.now,
                     "last_seen_at": ctx.now,
+                    "written_hash": content_hash,
                 }
             ],
             constraint="uq_provider_items_provider_id_native_id",
@@ -514,6 +590,7 @@ async def _upsert_provider_item(
                 "raw_payload",
                 "schema_version",
                 "last_seen_at",
+                "written_hash",
             ],
         )
     )
@@ -576,7 +653,7 @@ async def _retract_entries(conn: AsyncConnection, item_id: int, *, now: datetime
     absence, and the scope is one ``provider_item_id`` rather than every item a run did not see.
     Another platform's entry for the same work is untouched.
 
-    A tombstone, never a delete : the row keeps its history, drops out of the log and
+    A tombstone, never a delete: the row keeps its history, drops out of the log and
     ``entry_count`` by default, and the next sync that does yield an entry clears ``deleted_at``
     again through the upsert's update columns.
     """
@@ -594,8 +671,8 @@ async def _upsert_entry(
     work_id: uuid.UUID,
     item_id: int,
     entry: Any,
-) -> bool:
-    """Write one logged event idempotently. Returns whether a row was created.
+) -> None:
+    """Write one logged event idempotently.
 
     Two paths, because platforms differ in whether they identify their own events:
 
@@ -649,7 +726,7 @@ async def _upsert_entry(
                 update_where=entries.c.deleted_by_operator.is_(False),
             )
         )
-        return True
+        return
 
     await conn.execute(
         upsert_stmt(
@@ -672,7 +749,6 @@ async def _upsert_entry(
             update_where=entries.c.deleted_by_operator.is_(False),
         )
     )
-    return True
 
 
 def _subject_ref_key(subject: dict[str, int] | None) -> str:

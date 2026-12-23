@@ -1,4 +1,4 @@
-"""The initial revision and the startup hook .
+"""The initial revision and the startup hook.
 
 Everything here runs against a real SQLite file in ``tmp_path``: migrations are DDL, and DDL is
 only proved by executing it.
@@ -357,7 +357,10 @@ def test_0015_preserves_every_work_related_row_during_the_rebuild(tmp_path: Path
             (*row[:1], "other" if row[1] == "podcast_episode" else row[1], *row[2:])
             for row in before["works"]
         ]
-        assert after_works == expected_works
+        # Later revisions append columns; the rows 0015 rebuilt must keep the ones they had.
+        assert [
+            row[: len(old)] for row, old in zip(after_works, expected_works, strict=True)
+        ] == expected_works
         for statement, table in (
             ("SELECT * FROM external_ids ORDER BY id", "external_ids"),
             ("SELECT * FROM provider_items ORDER BY id", "provider_items"),
@@ -365,7 +368,6 @@ def test_0015_preserves_every_work_related_row_during_the_rebuild(tmp_path: Path
             ("SELECT * FROM opinions ORDER BY id", "opinions"),
             ("SELECT * FROM resolution_queue ORDER BY id", "resolution_queue"),
         ):
-            # Later revisions append columns; the rows 0015 rebuilt must keep the ones they had.
             after = conn.execute(statement).fetchall()
             assert [row[: len(old)] for row, old in zip(after, before[table], strict=True)] == (
                 before[table]
@@ -931,3 +933,203 @@ def test_0022_folds_isbns_into_isbn13_and_queues_cross_work_collisions(tmp_path:
     subject, provider_id, payload_ref, candidates, kind = queue[0]
     assert (subject, provider_id, payload_ref, kind) == ("work", "goodreads", 3, "shared_isbn")
     assert [uuid.UUID(c["id"]).hex for c in json.loads(candidates)] == [hardcover]
+
+
+def test_0023_gives_each_work_to_its_first_item_and_a_merged_one_to_its_own(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0022")
+    shared, merged, kept_apart, orphan = "a" * 32, "b" * 32, "c" * 32, "d" * 32
+    loser = "e" * 32
+    # Item 2 belonged to the retired work, so it is older than the kept work's own item 3.
+    owners = {1: shared, 2: merged, 3: merged, 4: kept_apart, 5: shared}
+    with closing(sqlite3.connect(db)) as conn:
+        for work in (shared, merged, kept_apart, orphan):
+            conn.execute(
+                "INSERT INTO works (id, media_type, title, sort_title, release_year, metadata,"
+                " created_at, updated_at) VALUES (?, 'film', 'Film', 'film', 1999, '{}',"
+                " '2026-01-01', '2026-01-01')",
+                (work,),
+            )
+        for item_id, work in owners.items():
+            conn.execute(
+                "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+                " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (?, 'fixture',"
+                " ?, ?, 'Film', '{}', 1, '2026-01-01', '2026-01-01')",
+                (item_id, str(item_id), work),
+            )
+        before_merge = {
+            "provider_items": [
+                {"id": 2, "work_id": str(uuid.UUID(loser))},
+                {"id": 3, "work_id": str(uuid.UUID(merged))},
+            ]
+        }
+        for winner, losers, snapshot in (
+            (merged, [str(uuid.UUID(loser))], before_merge),
+            (kept_apart, [], {"resolution_queue": []}),
+        ):
+            conn.execute(
+                "INSERT INTO merge_log (subject, operation, winner_id, loser_ids, performed_at,"
+                " snapshot) VALUES ('work', 'merge', ?, ?, '2026-01-02', ?)",
+                (winner, json.dumps(losers), json.dumps(snapshot)),
+            )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute(
+            "SELECT id, title, release_year, canonical_item_id FROM works"
+        ).fetchall()
+        items = dict(conn.execute("SELECT id, work_id FROM provider_items").fetchall())
+    assert {row[0]: row[1:] for row in rows} == {
+        shared: ("Film", 1999, 1),
+        merged: ("Film", 1999, 3),
+        kept_apart: ("Film", 1999, 4),
+        orphan: ("Film", 1999, None),
+    }
+    assert items == owners
+
+
+def test_0024_reopens_only_questions_the_operator_did_not_decide(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0023")
+    ignored, swept, undone_then_swept, linked, still_open = 1, 2, 3, 4, 5
+    with closing(sqlite3.connect(db)) as conn:
+        for queue_id, decision in (
+            (ignored, "ignored"),
+            (swept, "ignored"),
+            (undone_then_swept, "ignored"),
+            (linked, "linked"),
+            (still_open, None),
+        ):
+            conn.execute(
+                "INSERT INTO resolution_queue (id, subject, provider_id, candidates, proposed,"
+                " created_at, decided_at, decision) VALUES (?, 'creator', 'fixture', '[]', '{}',"
+                " '2026-01-01', ?, ?)",
+                (queue_id, "2026-01-02" if decision else None, decision),
+            )
+        for queue_id, undone_at in ((ignored, None), (undone_then_swept, "2026-01-03")):
+            conn.execute(
+                "INSERT INTO merge_log (subject, operation, winner_id, loser_ids, performed_at,"
+                " undone_at, snapshot) VALUES ('creator', 'merge', ?, '[]', '2026-01-02', ?, ?)",
+                ("a" * 32, undone_at, json.dumps({"resolution_queue": [{"id": queue_id}]})),
+            )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT id, decided_at, decision FROM resolution_queue").fetchall()
+    assert {row[0]: row[1:] for row in rows} == {
+        ignored: ("2026-01-02", "ignored"),
+        swept: (None, None),
+        undone_then_swept: (None, None),
+        linked: ("2026-01-02", "linked"),
+        still_open: (None, None),
+    }
+
+
+def test_0026_keeps_every_item_and_has_each_written_once_more(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0025")
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO works (id, media_type, title, sort_title, metadata, created_at,"
+            " updated_at) VALUES (?, 'film', 'Film', 'film', '{}', '2026-01-01', '2026-01-01')",
+            ("a" * 32,),
+        )
+        conn.execute(
+            "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+            " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (1, 'fixture',"
+            " 'one', ?, 'Film', '{\"id\": 1}', 1, '2026-01-01', '2026-01-02')",
+            ("a" * 32,),
+        )
+        before = conn.execute("SELECT * FROM provider_items").fetchall()
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT * FROM provider_items").fetchall() == [(*before[0], None)]
+
+
+def test_0027_rebuilds_the_entry_indexes_and_keeps_every_entry(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0026")
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO works (id, media_type, title, sort_title, metadata, created_at,"
+            " updated_at) VALUES (?, 'film', 'Film', 'film', '{}', '2026-01-01', '2026-01-01')",
+            ("a" * 32,),
+        )
+        conn.execute(
+            "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+            " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (1, 'fixture',"
+            " 'one', ?, 'Film', '{}', 1, '2026-01-01', '2026-01-02')",
+            ("a" * 32,),
+        )
+        conn.executemany(
+            "INSERT INTO entries (work_id, provider_id, provider_item_id, native_id, kind,"
+            " logged_at, logged_precision, metadata, ingested_at, deleted_at, subject_ref)"
+            " VALUES (?, 'fixture', 1, ?, 'watch', '2026-01-01', 'day', '{}', '2026-01-01', ?, ?)",
+            [
+                ("a" * 32, "live", None, None),
+                ("a" * 32, "deleted", "2026-01-02", None),
+                ("a" * 32, "episode", None, '{"episode": 1}'),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO opinions (work_id, provider_id, provider_item_id, is_liked, updated_at)"
+            " VALUES (?, 'fixture', 1, 1, '2026-01-01')",
+            ("a" * 32,),
+        )
+        rows = ("SELECT * FROM entries", "SELECT * FROM opinions")
+        before = [conn.execute(query).fetchall() for query in rows]
+        conn.commit()
+
+    command.upgrade(config, "0027")
+
+    with closing(sqlite3.connect(db)) as conn:
+        assert [conn.execute(query).fetchall() for query in rows] == before
+        partial = {
+            row[1]
+            for table in ("entries", "opinions")
+            for row in conn.execute(f"PRAGMA index_list({table})")
+            if row[4]
+        }
+    assert {
+        "ix_entries_active_logged_at_id",
+        "ix_entries_active_ingested_at_id",
+        "ix_opinions_active_provider_item_rating",
+    } <= partial
+    assert "ix_entries_work_id_logged_at" in _names(db, "index")
+    assert "ix_entries_work_id" not in _names(db, "index")
+
+
+def test_0028_indexes_sync_runs_by_time_and_keeps_every_run(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0027")
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO sync_runs (id, provider_id, lineage_id, attempt, mode, status, started_at,"
+            " log) VALUES (7, 'fixture', ?, 1, 'full', 'failed', '2026-01-01', 'why')",
+            ("b" * 32,),
+        )
+        before = conn.execute("SELECT * FROM sync_runs").fetchall()
+        conn.commit()
+
+    command.upgrade(config, "0028")
+
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT * FROM sync_runs").fetchall() == before
+        plan = conn.execute(
+            "EXPLAIN QUERY PLAN SELECT id FROM sync_runs WHERE mode != 'check'"
+            " ORDER BY started_at DESC, id DESC LIMIT 50"
+        ).fetchall()
+    assert "ix_sync_runs_started_at_id" in plan[0][3]
+    assert len(plan) == 1

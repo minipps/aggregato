@@ -403,7 +403,7 @@ async def test_a_hanging_child_is_killed_at_the_wall_clock(tmp_path: Path) -> No
 
 
 async def test_a_hang_after_a_checkpoint_is_partial_not_failed(tmp_path: Path) -> None:
-    """The work before the checkpoint is real and must not be thrown away ."""
+    """The work before the checkpoint is real and must not be thrown away."""
     script = (
         HEADER
         + _emit({"type": "checkpoint", "cursor": {"state": {"page": 5}}})
@@ -579,7 +579,7 @@ async def test_the_real_child_takes_a_payload_larger_than_one_argv_argument() ->
 
 
 async def test_the_real_child_resumes_from_a_cursor(tmp_path: Path) -> None:
-    """Cursor round-trip through the real process boundary: no duplicate, no gap ."""
+    """Cursor round-trip through the real process boundary: no duplicate, no gap."""
     from aggregato.sync.runner import RunRequest, execute_run
 
     full = await execute_run(
@@ -603,7 +603,7 @@ async def test_the_real_child_resumes_from_a_cursor(tmp_path: Path) -> None:
 
 
 async def test_the_real_child_reports_a_structure_change_as_such(tmp_path: Path) -> None:
-    """A broken file must not look like an empty history ."""
+    """A broken file must not look like an empty history."""
     from aggregato.sync.runner import RunRequest, execute_run
 
     outcome = await execute_run(

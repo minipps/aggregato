@@ -3,8 +3,10 @@
 import { router } from '@/router'
 
 import type {
+  Attention,
   Creator,
   CreatorDetail,
+  CreatorQuery,
   Entry,
   EntryQuery,
   Health,
@@ -21,9 +23,12 @@ import type {
   LastRun,
   MergeLogEntry,
   ResolutionItem,
+  RunStatus,
+  Work,
   WorkDetail,
+  WorkQuery,
   ArchiveSettings,
-  StatsPeriod,
+  StatsQuery,
   StatsSummary,
   TopStats,
 } from './types'
@@ -40,7 +45,15 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const LOGIN_PATH = '/auth/session'
 
-type QueryValue = string | number | boolean | undefined | null
+let lastChange = 0
+
+/** Whether anything was changed on the server from this page since `time`, in epoch milliseconds. */
+export function changedSince(time: number): boolean {
+  return lastChange > time
+}
+
+type Scalar = string | number | boolean
+type QueryValue = Scalar | Scalar[] | undefined | null
 
 export interface RequestOptions {
   query?: Record<string, QueryValue>
@@ -85,7 +98,7 @@ function buildUrl(path: string, query: Record<string, QueryValue> | undefined): 
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value === undefined || value === null || value === '') continue
-    params.set(key, String(value))
+    for (const one of Array.isArray(value) ? value : [value]) params.append(key, String(one))
   }
   const search = params.toString()
   return search === '' ? `${BASE}${path}` : `${BASE}${path}?${search}`
@@ -169,6 +182,7 @@ export async function request<T>(
     throw new ProblemError(problem)
   }
 
+  if (UNSAFE_METHODS.has(method)) lastChange = Date.now()
   if (response.status === 204) return undefined as T
   if (options.responseType === 'blob') return await response.blob() as T
   return (await response.json()) as T
@@ -205,6 +219,11 @@ export function login(token: string): Promise<void> {
   return request<void>('POST', LOGIN_PATH, { headers: { Authorization: `Bearer ${token}` } })
 }
 
+/** End this browser's session on the server and drop its cookies. */
+export function logout(): Promise<void> {
+  return request<void>('DELETE', LOGIN_PATH)
+}
+
 /** How this browser is authenticated. The SPA reads `readonly` to hide what it cannot do. */
 export function session(): Promise<Session> {
   return request<Session>('GET', LOGIN_PATH)
@@ -214,12 +233,17 @@ export function entries(query: EntryQuery = {}): Pager<Entry> {
   return pager<Entry>('/entries', { ...query })
 }
 
-export function work(id: string): Promise<WorkDetail> {
-  return request<WorkDetail>('GET', `/works/${encodeURIComponent(id)}`)
+export function works(query: WorkQuery = {}): Pager<Work> {
+  return pager<Work>('/works', { ...query })
 }
 
-export function creators(): Pager<Creator> {
-  return pager<Creator>('/creators')
+/** One work, together with what was logged about its episodes, chapters, or tracks. */
+export function work(id: string): Promise<WorkDetail> {
+  return request<WorkDetail>('GET', `/works/${encodeURIComponent(id)}`, { query: { include_subunits: true } })
+}
+
+export function creators(query: CreatorQuery = {}): Pager<Creator> {
+  return pager<Creator>('/creators', { ...query })
 }
 
 export function creator(id: string): Promise<CreatorDetail> {
@@ -235,12 +259,12 @@ export function providerConfigSchema(id: string): Promise<JsonSchema> {
   return request<JsonSchema>('GET', `/providers/${encodeURIComponent(id)}/config-schema`)
 }
 
-/** Save provider settings validated by its declared schema. */
+/** Change the given provider settings and keep the others; `null` removes a saved one. */
 export function updateProviderConfig(
   id: string,
   settings: Record<string, string | number | boolean | null>,
 ): Promise<Provider> {
-  return request<Provider>('PUT', `/providers/${encodeURIComponent(id)}/config`, { body: settings })
+  return request<Provider>('PATCH', `/providers/${encodeURIComponent(id)}/config`, { body: settings })
 }
 
 /** Enable or disable a provider through its action endpoint. */
@@ -276,31 +300,26 @@ export function latestProviderRun(id: string): Promise<LastRun> {
   return request<LastRun>('GET', `/providers/${encodeURIComponent(id)}/last-run`)
 }
 
+/** How many things wait for the operator. */
+export function attention(): Promise<Attention> {
+  return request<Attention>('GET', '/attention')
+}
+
 export function health(): Promise<Health> {
   return request<Health>('GET', '/health')
 }
 
 /** Archive activity counts; sub-unit activity stays excluded unless the caller explicitly opts in. */
-export function statsSummary(
-  period: StatsPeriod = 'all',
-  includeSubunits = false,
-): Promise<StatsSummary> {
-  return request<StatsSummary>('GET', '/stats/summary', {
-    query: { period, include_subunits: includeSubunits },
-  })
+export function statsSummary(query: StatsQuery): Promise<StatsSummary> {
+  return request<StatsSummary>('GET', '/stats/summary', { query: { ...query } })
 }
 
-export function topStats(
-  group: 'work' | 'creator',
-  includeSubunits = false,
-): Promise<TopStats> {
-  return request<TopStats>('GET', '/stats/top', {
-    query: { group, include_subunits: includeSubunits },
-  })
+export function topStats(group: 'work' | 'creator', query: Omit<StatsQuery, 'period'>): Promise<TopStats> {
+  return request<TopStats>('GET', '/stats/top', { query: { group, ...query } })
 }
 
-export function providerRuns(id: string): Pager<SyncRun> {
-  return pager<SyncRun>(`/providers/${encodeURIComponent(id)}/runs`)
+export function syncRuns(query: { provider?: string; status?: RunStatus[] } = {}): Pager<SyncRun> {
+  return pager<SyncRun>('/sync/runs', query)
 }
 
 export function syncRunDiagnostics(providerId: string, runId: number): Promise<SyncRunDiagnostics> {
@@ -361,6 +380,12 @@ export function deleteEntry(id: number): Promise<void> {
   return request<void>('DELETE', `/entries/${id}`)
 }
 
+/** Merges, splits, and resolution decisions, newest first, undone ones included. */
+export function mergeLog(): Pager<MergeLogEntry> {
+  return pager<MergeLogEntry>('/merge-log', {})
+}
+
+/** Separate the identities again, keeping what was ingested since. */
 export function undoMerge(id: number): Promise<{ undone: boolean }> {
   return request<{ undone: boolean }>('POST', `/merge-log/${id}/undo`)
 }

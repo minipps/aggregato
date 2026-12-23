@@ -162,8 +162,7 @@ _backloggd_username, _ = _string(
 _hardcover_token, _ = _string(
     description=(
         "Hardcover API token, from Settings -> Hardcover API on hardcover.app. It needs the "
-        "read:me and read:library scopes. Use a ${ENV_VAR} reference to keep it out of the "
-        "config file."
+        "read:me and read:library scopes."
     ),
     required=True,
     secret=True,
@@ -180,8 +179,8 @@ _koito_base_url, _ = _string(
 )
 _koito_api_key, _ = _string(
     description=(
-        "Koito API key, from Settings -> API keys on the server. Use a ${ENV_VAR} reference to "
-        "keep it out of the config file. Required whenever Koito's login gate is on."
+        "Koito API key, from Settings -> API keys on the server. Required whenever Koito's login "
+        "gate is on."
     ),
     required=True,
     secret=True,
@@ -215,10 +214,7 @@ _listenbrainz_username, _ = _string(
     min_length=1,
 )
 _listenbrainz_token, _ = _string(
-    description=(
-        "ListenBrainz user token, from Settings on the server. Use a ${ENV_VAR} reference to keep "
-        "it out of the config file."
-    ),
+    description="ListenBrainz user token, from Settings on the server.",
     required=True,
     secret=True,
     format="password",
@@ -230,9 +226,7 @@ _spotify_client_id, _ = _string(
     min_length=1,
 )
 _spotify_client_secret, _ = _string(
-    description=(
-        "Spotify app client secret. Use a ${ENV_VAR} reference to keep it out of the config file."
-    ),
+    description="Client secret from the same app.",
     required=True,
     secret=True,
     format="password",
@@ -242,8 +236,7 @@ _spotify_refresh_token, _ = _string(
     description=(
         "Refresh token authorized with the user-read-recently-played scope. Spotify refresh "
         "tokens expire after six months; reauthorize when one expires. Development Mode also "
-        "requires a Premium app owner and an allowlisted account. Use a ${ENV_VAR} reference "
-        "to keep it out of the config file."
+        "requires a Premium app owner and an allowlisted account."
     ),
     required=True,
     secret=True,
@@ -258,8 +251,7 @@ _serializd_username, _ = _string(
 _serializd_token, _ = _string(
     description=(
         "Bearer token from the tvproject_credentials browser cookie for your own Serializd "
-        "account. Use a ${ENV_VAR} reference; the provider never logs in or accepts an "
-        "email/password."
+        "account. The provider never logs in or accepts an email or password."
     ),
     required=True,
     secret=True,
@@ -269,8 +261,7 @@ _serializd_token, _ = _string(
 _youtube_music_cookie, _ = _string(
     description=(
         "Full Cookie request-header value from an authenticated POST to music.youtube.com/browse. "
-        "The provider needs the __Secure-3PAPISID cookie to authorize history requests. Use a "
-        "${ENV_VAR} reference to keep the browser session out of the config file."
+        "The provider needs the __Secure-3PAPISID cookie to authorize history requests."
     ),
     required=True,
     secret=True,

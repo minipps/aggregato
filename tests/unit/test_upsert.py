@@ -2,7 +2,7 @@
 
 These run on actual aiosqlite with the real schema from ``aggregato.db.schema``: an upsert that
 compiles but does not match the live constraint would pass a mock-based test and lose data in
-production .
+production.
 """
 
 from __future__ import annotations
@@ -92,10 +92,10 @@ async def test_conflict_updates_named_columns_only(engine: AsyncEngine) -> None:
 
     (stored_row,) = await stored(engine)
     assert stored_row["title_as_given"] == "Arrival (2016)"
-    assert stored_row["last_seen_at"].replace(tzinfo=UTC) == LATER
+    assert stored_row["last_seen_at"] == LATER
     assert stored_row["schema_version"] == 2
     # Untouched: not in update_columns. first_seen_at must survive a resync.
-    assert stored_row["first_seen_at"].replace(tzinfo=UTC) == NOW
+    assert stored_row["first_seen_at"] == NOW
     assert stored_row["raw_payload"] == {"title": "Arrival"}
 
 
@@ -116,7 +116,7 @@ async def test_do_nothing_leaves_existing_row(engine: AsyncEngine) -> None:
     (stored_row,) = await stored(engine)
     assert stored_row["title_as_given"] == "Arrival"
     assert stored_row["schema_version"] == 1
-    assert stored_row["last_seen_at"].replace(tzinfo=UTC) == NOW
+    assert stored_row["last_seen_at"] == NOW
 
 
 async def test_mixed_batch_inserts_and_updates_in_one_statement(engine: AsyncEngine) -> None:
@@ -143,7 +143,7 @@ async def test_mixed_batch_inserts_and_updates_in_one_statement(engine: AsyncEng
         ("tt2", "Dune"),
     ]
     # The pre-existing row was updated, not duplicated, and its first_seen_at is intact.
-    assert rows[0]["first_seen_at"].replace(tzinfo=UTC) == NOW
+    assert rows[0]["first_seen_at"] == NOW
 
 
 async def test_constraint_name_as_conflict_target_on_sqlite(engine: AsyncEngine) -> None:

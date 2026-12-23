@@ -53,6 +53,16 @@ _SQLITE_DDL = (
         tokenize = 'unicode61 remove_diacritics 2'
     )
     """,
+    # FTS5 can only look a row up by rowid or by its words. Without this table, finding the row of
+    # one document to replace it reads the whole index, on every write.
+    """
+    CREATE TABLE IF NOT EXISTS search_documents (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        ref_id TEXT NOT NULL,
+        UNIQUE (kind, ref_id)
+    )
+    """,
 )
 
 _POSTGRES_DDL = (
@@ -111,17 +121,21 @@ async def index_document(
     """
     dialect = conn.dialect.name
     if dialect == "sqlite":
-        # FTS5 has no ON CONFLICT, so replace is delete-then-insert. Both statements are in the
-        # caller's transaction, so there is no window where the document is missing.
-        await conn.execute(
-            text("DELETE FROM search_index WHERE kind = :kind AND ref_id = :ref_id"),
+        # The update changes nothing; it is there because DO NOTHING would not return the id.
+        inserted = await conn.execute(
+            text(
+                "INSERT INTO search_documents (kind, ref_id) VALUES (:kind, :ref_id) "
+                "ON CONFLICT (kind, ref_id) DO UPDATE SET ref_id = excluded.ref_id RETURNING id"
+            ),
             {"kind": str(kind), "ref_id": ref_id},
         )
+        row_id = inserted.scalar_one()
         await conn.execute(
             text(
-                "INSERT INTO search_index (kind, ref_id, content) VALUES (:kind, :ref_id, :content)"
+                "INSERT OR REPLACE INTO search_index (rowid, kind, ref_id, content) "
+                "VALUES (:row_id, :kind, :ref_id, :content)"
             ),
-            {"kind": str(kind), "ref_id": ref_id, "content": content},
+            {"row_id": row_id, "kind": str(kind), "ref_id": ref_id, "content": content},
         )
         return
     if dialect == "postgresql":
@@ -139,9 +153,44 @@ async def index_document(
 
 async def unindex_document(conn: AsyncConnection, kind: SearchKind, ref_id: str) -> None:
     """Remove a document from the index, for a merge that retires the losing row's id."""
+    await _delete_documents(
+        conn, "kind = :kind AND ref_id = :ref_id", {"kind": str(kind), "ref_id": ref_id}
+    )
+
+
+async def unindex_reviews(conn: AsyncConnection, provider_item_id: int) -> None:
+    """Remove every review of one provider item, for a replay that writes them again."""
+    # A range, because it can use the unique index on SQLite: ";" is the character after ":".
+    matches = (
+        "ref_id >= :item || ':' AND ref_id < :item || ';'"
+        if conn.dialect.name == "sqlite"
+        else "ref_id LIKE :item || ':%'"
+    )
+    await _delete_documents(
+        conn,
+        f"kind = :kind AND {matches}",
+        {"kind": str(SearchKind.REVIEW_TEXT), "item": str(provider_item_id)},
+    )
+
+
+async def _delete_documents(conn: AsyncConnection, where: str, params: dict[str, str]) -> None:
+    """Delete the documents matching ``where``, a condition this module wrote."""
+    if conn.dialect.name == "sqlite":
+        await conn.execute(
+            text(
+                "DELETE FROM search_index WHERE rowid IN "  # noqa: S608 - no outside text
+                f"(SELECT id FROM search_documents WHERE {where})"
+            ),
+            params,
+        )
+        await conn.execute(
+            text(f"DELETE FROM search_documents WHERE {where}"),  # noqa: S608 - no outside text
+            params,
+        )
+        return
     await conn.execute(
-        text("DELETE FROM search_index WHERE kind = :kind AND ref_id = :ref_id"),
-        {"kind": str(kind), "ref_id": ref_id},
+        text(f"DELETE FROM search_index WHERE {where}"),  # noqa: S608 - no outside text
+        params,
     )
 
 
@@ -163,34 +212,6 @@ async def rebuild_work_document(conn: AsyncConnection, work_id: object) -> None:
         await unindex_document(conn, SearchKind.WORK_TITLE, str(work_id))
         return
     await index_document(conn, SearchKind.WORK_TITLE, str(work_id), " ".join(forms))
-
-
-def search_condition(
-    dialect: str,
-    target: ColumnElement[str],
-    kind: SearchKind,
-    term: str,
-) -> ColumnElement[bool]:
-    """Build the ``WHERE`` fragment restricting ``target`` to rows matching ``term``.
-
-    Expressed as an ``IN (SELECT ref_id …)`` subquery rather than materializing matches in Python.
-
-    Args:
-        dialect: ``"sqlite"`` or ``"postgresql"``.
-        target: An id column with the same text representation as the indexed ``ref_id``.
-        kind: Which documents to search.
-        term: Raw operator input. **Not** a query language — see :func:`_sanitize_sqlite_term`;
-            a user typing ``AND`` or a stray quote gets a search for those characters, not a syntax
-            error and not an injection.
-
-    Returns:
-        A boolean SQL expression.
-
-    Raises:
-        ValueError: Unsupported dialect.
-    """
-    matches = _matching_refs(dialect, kind, term).subquery()
-    return target.in_(select(matches.c.ref_id))
 
 
 def work_title_condition(
@@ -232,25 +253,22 @@ def _matching_refs(dialect: str, kind: SearchKind, term: str) -> Any:
             "AND search_index MATCH :search_term"
         ).bindparams(
             bindparam("search_kind", str(kind), unique=True),
-            bindparam("search_term", _sanitize_sqlite_term(term), unique=True),
+            bindparam("search_term", _fts5_query(term), unique=True),
         )
     elif dialect == "postgresql":
-        # websearch_to_tsquery accepts web-style operators and turns them into a valid tsquery.
         query = text(
             "SELECT ref_id FROM search_index WHERE kind = :search_kind "
-            "AND tsv @@ websearch_to_tsquery('simple', :search_term)"
+            "AND tsv @@ to_tsquery('simple', :search_term)"
         ).bindparams(
             bindparam("search_kind", str(kind), unique=True),
-            bindparam("search_term", term, unique=True),
+            bindparam("search_term", _postgres_query(term), unique=True),
         )
     else:
         raise ValueError(f"unsupported dialect {dialect!r}; expected sqlite or postgresql")
     return query.columns(column("ref_id", Text))
 
 
-async def matching_ref_ids(
-    conn: AsyncConnection, kind: SearchKind, term: str, *, limit: int | None = None
-) -> list[str]:
+async def matching_ref_ids(conn: AsyncConnection, kind: SearchKind, term: str) -> list[str]:
     """The ``ref_id``s matching ``term``, as text.
 
     This materializing helper is for small diagnostic and test results. Use
@@ -260,8 +278,7 @@ async def matching_ref_ids(
     Args:
         conn: Any connection.
         kind: Which documents to search.
-        term: Raw operator input; sanitized the same way as in :func:`search_condition`.
-        limit: Optional maximum ids to return. ``None`` returns every match.
+        term: Raw operator input; not a query language, see :func:`_fts5_query`.
 
     Returns:
         Matching ``ref_id`` values, as stored.
@@ -271,15 +288,14 @@ async def matching_ref_ids(
     """
     dialect = conn.dialect.name
     matches = _matching_refs(dialect, kind, term).subquery()
-    statement = select(matches.c.ref_id)
-    if limit is not None:
-        statement = statement.limit(limit)
-    result = await conn.execute(statement)
-    return [row[0] for row in result]
+    return list(await conn.scalars(select(matches.c.ref_id)))
 
 
-def _sanitize_sqlite_term(term: str) -> str:
-    """Turn operator input into a literal FTS5 phrase query.
+def _fts5_query(term: str) -> str:
+    """Turn operator input into an FTS5 query for documents with a word starting with each word.
+
+    Matching beginnings is what makes search usable while still typing: "danc que" finds *Dancing
+    Queen*.
 
     FTS5's MATCH grammar treats bare ``AND``, ``OR``, ``NOT``, ``NEAR``, ``*``, ``(`` and ``:`` as
     operators, and raises a syntax error on unbalanced quotes. Someone searching for *Alien vs.
@@ -289,12 +305,22 @@ def _sanitize_sqlite_term(term: str) -> str:
     The cost is that this deliberately supports no query syntax at all. That is the right trade for
     one user searching their own log; a query language is not a feature anyone asked for.
     """
-    tokens = [t for t in term.split() if t]
-    if not tokens:
-        # An empty MATCH is a syntax error in FTS5. A term that sanitizes to nothing should match
-        # nothing, and this phrase cannot appear in real text.
-        return '""'
-    return " ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+    # An empty MATCH is a syntax error in FTS5. A term without words should match nothing, and an
+    # empty phrase does.
+    return " ".join(f'"{_double(token, chr(34))}"*' for token in term.split()) or '""'
+
+
+def _postgres_query(term: str) -> str:
+    """The same query as :func:`_fts5_query`, in the grammar of ``to_tsquery``.
+
+    Inside its single quotes only the quote and the backslash are special.
+    """
+    return " & ".join(f"'{_double(_double(token, chr(92)), chr(39))}':*" for token in term.split())
+
+
+def _double(value: str, character: str) -> str:
+    """Escape ``character`` the way both query grammars do, by writing it twice."""
+    return value.replace(character, character * 2)
 
 
 def sync_create_search_index(conn: Connection) -> None:

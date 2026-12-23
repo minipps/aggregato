@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aggregato.db.engine import create_engine, transaction
 from aggregato.db.retention import cleanup, update_settings
 from aggregato.db.schema import (
+    image_cache,
     import_jobs,
     ingest_failures,
     metadata,
@@ -144,3 +145,39 @@ async def test_raw_payload_retention_only_removes_resolved_failures(
         replay_payload = await conn.scalar(select(provider_items.c.raw_payload))
     assert failure_ids == [2]
     assert replay_payload == {"id": "replay-source"}
+
+
+async def test_turning_the_image_cache_off_forgets_the_files_but_not_the_sources(
+    engine: AsyncEngine, tmp_path: Path
+) -> None:
+    """A source is only registered when its record is written, and an unchanged one is not."""
+    file = tmp_path / "images" / "ab" / "abcd"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"image")
+    small = tmp_path / "thumbnails" / "400x600" / "ab" / "abcd.webp"
+    small.parent.mkdir(parents=True)
+    small.write_bytes(b"copy")
+    async with transaction(engine) as conn:
+        await conn.execute(
+            image_cache.insert().values(
+                url_hash="f" * 64,
+                source_url="https://images.example/cover.jpg",
+                bytes_sha256="a" * 64,
+                content_type="image/jpeg",
+                size_bytes=5,
+                fetched_at=NOW,
+                failed_at=NOW,
+                failure_count=2,
+            )
+        )
+    await update_settings(engine, {"image_cache_enabled": False}, now=NOW)
+
+    await cleanup(engine, tmp_path, now=NOW)
+
+    assert not file.exists()
+    assert not small.exists()
+    async with transaction(engine) as conn:
+        row = (await conn.execute(select(image_cache))).one()
+    assert row.source_url == "https://images.example/cover.jpg"
+    assert (row.bytes_sha256, row.content_type, row.size_bytes, row.fetched_at) == (None,) * 4
+    assert (row.failed_at, row.failure_count) == (None, 0)

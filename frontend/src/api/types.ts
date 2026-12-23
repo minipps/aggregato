@@ -102,6 +102,8 @@ export interface SubjectRef {
 export interface Rating {
   raw: number | null
   scale_id: string | null
+  /** The highest rating the scale has. */
+  scale_max?: number | null
   normalized: number | null
 }
 
@@ -110,6 +112,12 @@ export interface ExternalId {
   value: string
   source: string
   confidence: Confidence
+}
+
+/** A creator named beside a work's title. */
+export interface CreatorRef {
+  id: string
+  name: string
 }
 
 export interface Work {
@@ -124,6 +132,10 @@ export interface Work {
   image?: string | null
   entry_count?: number
   providers?: string[]
+  /** The few it is known by, not every credit. */
+  creators?: CreatorRef[]
+  /** The best rating of the work itself. */
+  rating?: Rating | null
 }
 
 export interface Entry {
@@ -136,6 +148,9 @@ export interface Entry {
   logged_precision: LoggedPrecision
   subject_ref?: SubjectRef | null
   progress?: { value?: number; unit?: string } | null
+  rating?: Rating | null
+  is_liked?: boolean | null
+  has_review?: boolean
   ingested_at?: string
   deleted_at?: string | null
 }
@@ -155,6 +170,8 @@ export interface Opinion {
 
 export interface Credit {
   id: number
+  work_id: string
+  work_title: string
   creator_id: string
   creator_name?: string
   role: Role
@@ -181,13 +198,26 @@ export interface CreatorDetail extends Creator {
   credits_by_role?: Record<string, Credit[]>
 }
 
+/** A work or a creator as a match question shows it. Which properties it has depends on which it is. */
+export interface MatchSide {
+  id: string
+  label: string
+  media_type?: MediaType
+  release_year?: number | null
+  image?: string | null
+  creators?: CreatorRef[]
+  families?: MediaFamily[]
+  works?: string[]
+}
+
 export interface ResolutionItem {
   id: number
   subject: 'work' | 'creator'
   provider_id: string
   payload_ref?: number | null
-  candidates: { id: string; label?: string; name?: string; score?: number; reason: string }[]
-  proposed: Record<string, unknown>
+  candidates: (MatchSide & { reason: string })[]
+  /** Only what the provider said, a `title` or a `name`, when the record itself is gone. */
+  proposed: Partial<MatchSide> & { title?: string; name?: string }
   suggestion_kind?: string | null
   created_at: string
 }
@@ -198,7 +228,13 @@ export interface MergeLogEntry {
   operation: 'merge' | 'split'
   winner_id: string
   loser_ids: string[]
+  /** Null when the operation created an identity that is gone again. */
+  winner_name: string | null
+  other_names: string[]
+  /** The resolution decision behind the operation, while it stands. */
+  decision: 'linked' | 'created' | 'split' | 'ignored' | null
   performed_at: string
+  undone_at: string | null
   undo_url: string
 }
 
@@ -248,6 +284,8 @@ export interface Provider {
   file_pinned_settings?: string[]
   /** Configured values that the API has classified as safe to show; credentials are omitted. */
   current_settings?: Record<string, unknown>
+  /** Names of saved settings whose values are withheld. Empty for a read-only credential. */
+  saved_secret_settings?: string[]
 }
 
 export interface LastRun {
@@ -297,11 +335,19 @@ export interface StatsSummary {
   by_period: { period: string; count: number }[]
 }
 
+export interface StatsQuery {
+  period?: StatsPeriod
+  from?: string
+  to?: string
+  include_subunits?: boolean
+}
+
 export interface TopStat {
   id: string
   label: string
   count: number
   media_type?: MediaType | null
+  image?: string | null
 }
 
 export interface TopStats {
@@ -313,6 +359,13 @@ export interface TopStats {
 export interface Session {
   via: 'bearer' | 'cookie' | 'public'
   readonly: boolean
+}
+
+/** `GET /attention`: how many things wait for the operator, by where they are dealt with. */
+export interface Attention {
+  providers: number
+  ingest_failures: number
+  resolutions: number
 }
 
 export interface Health {
@@ -368,6 +421,21 @@ export interface SyncSnapshot {
   runs: SyncRun[]
 }
 
+/** What one provider reports as playing. It is not in the archive until it is logged. */
+export interface NowPlayingItem {
+  provider_id: string
+  changed_at: string
+  work: { media_type: MediaType; title: string; image: string | null }
+  credits: { creator_name: string; credited_as?: string | null }[]
+}
+
+/** Every message of the now-playing websocket: all of what plays, not a change to it. */
+export interface NowPlayingSnapshot {
+  type: 'snapshot'
+  generated_at: string
+  items: NowPlayingItem[]
+}
+
 export interface IngestFailure {
   id: number
   provider_id: string
@@ -381,6 +449,30 @@ export interface IngestFailure {
 }
 
 /** Query parameters of `GET /entries` that the log view exposes. */
+type SortOrder = 'asc' | 'desc'
+
+export interface WorkQuery {
+  media_type?: MediaType
+  media_family?: MediaFamily
+  provider?: string
+  creator?: string
+  role?: Role
+  q?: string
+  sort?: 'created_at' | 'last_logged_at' | 'title' | 'release_year' | 'score'
+  order?: SortOrder
+  limit?: number
+}
+
+export interface CreatorQuery {
+  media_type?: MediaType
+  media_family?: MediaFamily
+  role?: Role
+  q?: string
+  sort?: 'created_at' | 'name' | 'logged_count'
+  order?: SortOrder
+  limit?: number
+}
+
 export interface EntryQuery {
   media_type?: MediaType
   media_family?: MediaFamily
@@ -390,6 +482,10 @@ export interface EntryQuery {
   status?: 'completed'
   from?: string
   to?: string
+  score_min?: number
+  include_subunits?: boolean
   q?: string
+  sort?: 'logged_at' | 'ingested_at' | 'score'
+  order?: SortOrder
   limit?: number
 }

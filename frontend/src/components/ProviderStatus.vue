@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ProviderStatus } from '@/api/types'
+import { PROVIDER_STATUSES } from '@/labels'
 
 defineProps<{ status: ProviderStatus }>()
 
@@ -13,5 +14,5 @@ const TONE: Partial<Record<ProviderStatus, string>> = {
 </script>
 
 <template>
-  <span :class="['badge', 'badge--dot', 'provider-status', `provider-status--${status}`, TONE[status]]">{{ status }}</span>
+  <span :class="['badge', 'badge--dot', 'provider-status', `provider-status--${status}`, TONE[status]]">{{ PROVIDER_STATUSES[status] }}</span>
 </template>

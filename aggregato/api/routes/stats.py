@@ -7,15 +7,18 @@ because a new route chose the default again.
 
 from __future__ import annotations
 
-from typing import Literal
+from collections import Counter
+from datetime import datetime
+from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Integer, cast, func, select
 from sqlalchemy.sql.sqltypes import String
 from starlette.requests import Request
 
-from aggregato.api.queries import aggregate_filters, not_a_cross_provider_echo
+from aggregato.api.queries import aggregate_filters, logged_between, not_a_cross_provider_echo
+from aggregato.api.schemas import image_path
 from aggregato.db.engine import transaction
 from aggregato.db.schema import creators, entries, work_credits, works
 from aggregato.domain.enums import MediaType, Role
@@ -50,16 +53,19 @@ class TopItem(BaseModel):
     label: str
     count: int
     media_type: MediaType | None = None
+    image: str | None = None
 
 
 class TopResults(BaseModel):
-    """All-time ranked archive activity for a work or creator grouping."""
+    """Ranked archive activity for a work or creator grouping."""
 
     group: TopGroup
     items: list[TopItem]
 
 
-def _entry_conditions(*, include_subunits: bool) -> list[ColumnElement[bool]]:
+def _entry_conditions(
+    start: datetime | None, end: datetime | None, *, include_subunits: bool
+) -> list[ColumnElement[bool]]:
     """Return the canonical active-entry predicate for every stats query.
 
     One event logged by several providers counts once, credited to the provider that logged it
@@ -72,6 +78,7 @@ def _entry_conditions(*, include_subunits: bool) -> list[ColumnElement[bool]]:
             include_subunits=include_subunits,
             include_deleted=False,
         ),
+        *logged_between(start, end),
         not_a_cross_provider_echo(),
     ]
 
@@ -100,50 +107,44 @@ def _bucket(period: Period, dialect_name: str) -> ColumnElement[str]:
     return func.strftime(sqlite_patterns[period], entries.c.logged_at)
 
 
-async def _counts(
-    request: Request,
-    column: ColumnElement[str],
-    *,
-    include_subunits: bool,
-) -> dict[str, int]:
-    """Count active entries grouped by one selected column."""
-    async with transaction(request.app.state.engine) as conn:
-        rows = await conn.execute(
-            select(column.label("value"), func.count(entries.c.id).label("count"))
-            .select_from(entries.join(works, entries.c.work_id == works.c.id))
-            .where(*_entry_conditions(include_subunits=include_subunits))
-            .group_by(column)
-            .order_by(column)
-        )
-    return {str(row.value): int(row._mapping["count"]) for row in rows}
-
-
 @router.get("/stats/summary", response_model=StatsSummary)
 async def summary(
     request: Request,
     period: Period = "all",
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: datetime | None = None,
     include_subunits: bool = False,
 ) -> StatsSummary:
-    """Return active-entry counts by type, provider, and requested calendar granularity."""
-    by_media_type = await _counts(request, works.c.media_type, include_subunits=include_subunits)
-    by_provider = await _counts(request, entries.c.provider_id, include_subunits=include_subunits)
+    """Count active entries by type, provider, and calendar bucket, optionally in a span of time."""
     async with transaction(request.app.state.engine) as conn:
         bucket = _bucket(period, conn.dialect.name)
-        rows = await conn.execute(
-            select(bucket.label("period"), func.count(entries.c.id).label("count"))
-            .where(*_entry_conditions(include_subunits=include_subunits))
-            .group_by(bucket)
-            .order_by(bucket)
-        )
-    buckets = [
-        PeriodCount(period=str(row.period), count=int(row._mapping["count"])) for row in rows
-    ]
+        # One walk over the archive for all three groupings, which are added up from its cells.
+        rows = (
+            await conn.execute(
+                select(
+                    works.c.media_type,
+                    entries.c.provider_id,
+                    bucket.label("period"),
+                    func.count(entries.c.id).label("n"),
+                )
+                .select_from(entries.join(works, entries.c.work_id == works.c.id))
+                .where(*_entry_conditions(from_, to, include_subunits=include_subunits))
+                .group_by(works.c.media_type, entries.c.provider_id, bucket)
+            )
+        ).all()
+    by_media_type: Counter[str] = Counter()
+    by_provider: Counter[str] = Counter()
+    by_period: Counter[str] = Counter()
+    for row in rows:
+        by_media_type[row.media_type] += row.n
+        by_provider[row.provider_id] += row.n
+        by_period[str(row.period)] += row.n
     return StatsSummary(
         period=period,
-        total_entries=sum(item.count for item in buckets),
-        by_media_type=by_media_type,
-        by_provider=by_provider,
-        by_period=buckets,
+        total_entries=by_period.total(),
+        by_media_type=dict(sorted(by_media_type.items())),
+        by_provider=dict(sorted(by_provider.items())),
+        by_period=[PeriodCount(period=key, count=n) for key, n in sorted(by_period.items())],
     )
 
 
@@ -153,14 +154,16 @@ async def top(
     group: TopGroup,
     role: Role | None = None,
     media_type: MediaType | None = None,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: datetime | None = None,
     include_subunits: bool = False,
 ) -> TopResults:
-    """Rank works or creators by active logged entries.
+    """Rank works or creators by active logged entries, of all time or of an inclusive span.
 
     A creator's count is distinct on entry id: multiple credits on one work must not multiply one
     logged event into several statistics.
     """
-    conditions = _entry_conditions(include_subunits=include_subunits)
+    conditions = _entry_conditions(from_, to, include_subunits=include_subunits)
     if media_type is not None:
         conditions.append(works.c.media_type == str(media_type))
     async with transaction(request.app.state.engine) as conn:
@@ -170,11 +173,12 @@ async def top(
                     works.c.id,
                     works.c.title.label("label"),
                     works.c.media_type,
+                    works.c.image_url,
                     func.count(entries.c.id).label("count"),
                 )
                 .select_from(entries.join(works, entries.c.work_id == works.c.id))
                 .where(*conditions)
-                .group_by(works.c.id, works.c.title, works.c.media_type)
+                .group_by(works.c.id, works.c.title, works.c.media_type, works.c.image_url)
                 .order_by(func.count(entries.c.id).desc(), works.c.title, works.c.id)
                 .limit(10)
             )
@@ -184,6 +188,7 @@ async def top(
                     label=str(row.label),
                     count=int(row._mapping["count"]),
                     media_type=row.media_type,
+                    image=image_path(row.image_url),
                 )
                 for row in rows
             ]

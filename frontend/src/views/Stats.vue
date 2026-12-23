@@ -1,263 +1,203 @@
 <script setup lang="ts">
-/** Archive activity totals, yearly heatmap, and top works and creators. */
+/** What was logged in one year, or in all of them: when, what, by whom, and from where. */
+
 import { computed, ref, watch } from 'vue'
 
 import { statsSummary, topStats } from '@/api/client'
-import type { StatsPeriod } from '@/api/types'
+import { providerName } from '@/api/providerNames'
+import type { MediaType, TopStat } from '@/api/types'
+import { useRequest, type Request } from '@/api/useApi'
+import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { useRequest } from '@/api/useApi'
-import { calendarWeeks, type HeatmapCell } from './heatmap'
+import PartsSelect from '@/components/PartsSelect.vue'
+import RankedList, { type RankedItem } from '@/components/RankedList.vue'
+import YearHeatmap from '@/components/YearHeatmap.vue'
+import { dayBounds, utcDay } from '@/dates'
+import { useAddressFilters } from '@/filters'
+import { MEDIA_TYPES, counted } from '@/labels'
 
-const period: StatsPeriod = 'day'
-const includeSubunits = ref(false)
-const summary = useRequest(() => statsSummary(period, includeSubunits.value))
-const works = useRequest(() => topStats('work', includeSubunits.value))
-const creators = useRequest(() => topStats('creator', includeSubunits.value))
+const ALL = 'all'
+const today = utcDay()
 
-const mediaTypes = computed(() => Object.entries(summary.data.value?.by_media_type ?? {}))
-const providers = computed(() => Object.entries(summary.data.value?.by_provider ?? {}))
+const { filters } = useAddressFilters({ year: '', parts: '' }, () => {
+  void Promise.all([days.reload(), works.reload(), creators.reload()])
+})
+watch(() => filters.parts, () => void years.reload())
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Shown until a year is chosen: this one, or the last one with entries. */
+const latest = ref(today.slice(0, 4))
+const chosen = computed(() => filters.year || latest.value)
 
-const counts = computed(
-  () => new Map((summary.data.value?.by_period ?? []).map((b) => [b.period, b.count])),
+function query(): { from?: string; to?: string; include_subunits: boolean } {
+  const bounds = chosen.value === ALL ? {} : dayBounds(`${chosen.value}-01-01`, `${chosen.value}-12-31`)
+  return { ...bounds, include_subunits: filters.parts !== '' }
+}
+
+const years = useRequest(() => statsSummary({ period: 'year', include_subunits: filters.parts !== '' }))
+const days = useRequest(async () => {
+  const year = chosen.value
+  // All years together are already there: the choice of years is made from them.
+  return year === ALL ? undefined : { year, summary: await statsSummary({ period: 'day', ...query() }) }
+})
+const works = useRequest(() => topStats('work', query()))
+const creators = useRequest(() => topStats('creator', query()))
+
+const active = computed(() =>
+  (years.data.value?.by_period ?? []).toSorted((a, b) => b.period.localeCompare(a.period)),
 )
-/** Years with activity, newest first, so the picker never offers an empty grid. */
-const availableYears = computed(() => {
-  const found = new Set(Array.from(counts.value.keys(), (day) => day.slice(0, 4)))
-  return [...found].sort((a, b) => b.localeCompare(a))
+const offered = computed(() => {
+  const found = active.value.map(({ period }) => period)
+  if (chosen.value !== ALL && !found.includes(chosen.value)) found.push(chosen.value)
+  return found.toSorted((a, b) => b.localeCompare(a))
 })
-const year = ref(String(new Date().getFullYear()))
-watch(availableYears, (list) => {
-  if (list.length && !list.includes(year.value)) year.value = list[0] as string
+watch(active, ([newest]) => {
+  if (filters.year !== '' || !newest || active.value.some(({ period }) => period === latest.value)) return
+  latest.value = newest.period
+  void Promise.all([days.reload(), works.reload(), creators.reload()])
 })
 
-/** Days of the shown year only, so a quiet year still uses the full shade range. */
-const shownDays = computed(() => [...counts.value].filter(([day]) => day.startsWith(year.value)))
-const busiestDay = computed(() => Math.max(1, ...shownDays.value.map(([, count]) => count)))
-const weeks = computed(() => calendarWeeks(year.value, counts.value, busiestDay.value))
+/** Its own year comes with the summary, so that a heading never names another one's numbers. */
+const shown = computed(() => {
+  if (chosen.value !== ALL) return days.data.value
+  return years.data.value && { year: ALL, summary: years.data.value }
+})
+const source = computed<Request<unknown>>(() => (chosen.value === ALL ? years : days))
+const counts = computed(() => new Map((shown.value?.summary.by_period ?? []).map((one) => [one.period, one.count])))
 
-const yearTotal = computed(() => shownDays.value.reduce((sum, [, count]) => sum + count, 0))
-const activeDays = computed(() => shownDays.value.length)
+const logQuery = computed(() => (filters.parts === '' ? {} : { parts: filters.parts }))
+const spanQuery = computed(() =>
+  chosen.value === ALL ? logQuery.value : { ...logQuery.value, from: `${chosen.value}-01-01`, to: `${chosen.value}-12-31` },
+)
 
-/** Month label above the week column where that month first appears. */
-function monthLabel(week: HeatmapCell[]): string {
-  const first = week.find((cell) => cell?.day.endsWith('-01'))
-  return first ? (MONTHS[Number(first.day.slice(5, 7)) - 1] ?? '') : ''
+const byYear = computed<RankedItem[]>(() =>
+  active.value.map(({ period, count }) => ({
+    key: period,
+    label: period,
+    count,
+    to: { name: 'stats', query: { ...logQuery.value, year: period } },
+  })),
+)
+const byType = computed<RankedItem[]>(() =>
+  largestFirst(shown.value?.summary.by_media_type).map(([type, count]) => ({
+    key: type,
+    label: MEDIA_TYPES[type as MediaType].many,
+    type: type as MediaType,
+    count,
+    to: { name: 'log', query: { ...spanQuery.value, type } },
+  })),
+)
+const byProvider = computed<RankedItem[]>(() =>
+  largestFirst(shown.value?.summary.by_provider).map(([provider, count]) => ({
+    key: provider,
+    label: providerName(provider),
+    count,
+    to: { name: 'log', query: { ...spanQuery.value, provider } },
+  })),
+)
+
+function largestFirst(numbers: Record<string, number> | undefined): [string, number][] {
+  return Object.entries(numbers ?? {}).toSorted(([, a], [, b]) => b - a)
 }
 
-/** A row's count as a fraction of the largest in its list: the bar length under each row. */
-function share(count: number, items: { count: number }[] | undefined): number {
-  const most = Math.max(1, ...(items ?? []).map((item) => item.count))
-  return count / most
+function ranked(items: TopStat[] | undefined, page: 'work' | 'creator'): RankedItem[] {
+  return (items ?? []).map(({ id, label, count, media_type: type, image }) => ({
+    key: id,
+    label,
+    count,
+    type,
+    image,
+    to: { name: page, params: { id } },
+  }))
 }
-
-function reload(): void {
-  void Promise.all([summary.reload(), works.reload(), creators.reload()])
-}
-
-watch(includeSubunits, reload)
 </script>
 
 <template>
-  <div class="bento">
-    <section class="card card--accent span-2">
-      <div class="card__head">
-        <span class="card__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M5 20V10m7 10V4m7 16v-7" />
-          </svg>
-        </span>
-        <h1>Statistics</h1>
-      </div>
-      <p>Archive activity is counted by logged entries, not by cover art or normalized scores.</p>
-    </section>
-
-    <section class="card" aria-labelledby="total-label">
-      <p id="total-label" class="metric-label">Logged entries</p>
-      <LoadingState v-if="summary.loading.value" label="Counting…" />
-      <p v-else class="metric">{{ summary.data.value?.total_entries ?? '—' }}</p>
-    </section>
-
-    <form class="card" @submit.prevent="reload">
-      <h2 class="visually-hidden">Filters</h2>
-      <label><input v-model="includeSubunits" type="checkbox" /> Include sub-unit activity</label>
-      <button type="submit">Refresh</button>
-    </form>
+  <section>
+    <header class="page-head">
+      <h1>Stats</h1>
+      <form class="choices" @submit.prevent>
+        <div class="field">
+          <label for="stats-year">Time</label>
+          <select id="stats-year" :value="chosen" @change="filters.year = ($event.target as HTMLSelectElement).value">
+            <option v-for="year in offered" :key="year" :value="year">{{ year }}</option>
+            <option :value="ALL">All years</option>
+          </select>
+        </div>
+        <PartsSelect v-model="filters.parts" />
+      </form>
+    </header>
 
     <ErrorState
-      v-if="summary.error.value"
-      class="span-4"
-      :problem="summary.error.value"
+      v-if="source.error.value"
+      :problem="source.error.value"
       retryable
-      @retry="reload"
+      @retry="source.reload()"
     />
-    <template v-else-if="summary.data.value">
-      <section class="card card--feature span-4 tall" aria-labelledby="period-heading">
-        <div class="card__head">
-          <span class="card__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M4 5h4v14H4zm6 0h4v9h-4zm6 0h4v6h-4z" />
-            </svg>
-          </span>
-          <h2 id="period-heading">Activity</h2>
-          <div class="field field--inline">
-            <label class="visually-hidden" for="heatmap-year">Year</label>
-            <select id="heatmap-year" v-model="year">
-              <option v-for="option in availableYears" :key="option" :value="option">{{ option }}</option>
-              <option v-if="!availableYears.includes(year)" :value="year">{{ year }}</option>
-            </select>
-          </div>
-        </div>
-        <p class="muted">{{ yearTotal }} entries across {{ activeDays }} active days in {{ year }}.</p>
-        <!-- One grid for labels and days alike, so month and weekday labels stay on the same tracks
-             as the squares however wide the tile is. -->
-        <div class="heatmap__scroll">
-          <div class="heatmap" :style="{ '--weeks': weeks.length }">
-            <span
-              v-for="(week, index) in weeks"
-              :key="`m-${index}`"
-              class="heatmap__label"
-              :style="{ gridColumn: index + 2, gridRow: 1 }"
-              aria-hidden="true"
-            >{{ monthLabel(week) }}</span>
-            <span
-              v-for="(day, row) in ['Mon', 'Wed', 'Fri', 'Sun']"
-              :key="day"
-              class="heatmap__label heatmap__label--day"
-              :style="{ gridColumn: 1, gridRow: row * 2 + 2 }"
-              aria-hidden="true"
-            >{{ day }}</span>
-            <template v-for="(week, index) in weeks" :key="index">
-              <span
-                v-for="(cell, row) in week"
-                :key="cell?.day ?? `pad-${index}-${row}`"
-                class="heatmap__cell"
-                :class="cell ? `level-${cell.level}` : 'heatmap__cell--pad'"
-                :style="{ gridColumn: index + 2, gridRow: row + 2 }"
-                :title="cell ? `${cell.day}: ${cell.count}` : undefined"
-              />
-            </template>
-          </div>
-        </div>
-        <p class="heatmap__legend">
-          Less
-          <span v-for="level in [0, 1, 2, 3, 4]" :key="level" :class="['heatmap__cell', `level-${level}`]" aria-hidden="true" />
-          More
+    <LoadingState v-else-if="!shown" label="Counting…" />
+    <EmptyState v-else-if="years.data.value?.total_entries === 0" title="Nothing to count yet" detail="Statistics appear after the first sync." />
+    <template v-else>
+      <section class="card" aria-labelledby="activity-heading">
+        <h2 id="activity-heading">{{ shown.year === ALL ? 'All years' : shown.year }}</h2>
+        <p class="total">
+          <span class="metric">{{ shown.summary.total_entries.toLocaleString() }}</span>
+          {{ shown.summary.total_entries === 1 ? 'entry' : 'entries' }}
+          <template v-if="shown.year !== ALL">on {{ counted(counts.size, 'day') }}</template>
         </p>
+        <RankedList v-if="shown.year === ALL" :items="byYear" />
+        <YearHeatmap v-else :year="shown.year" :counts="counts" :today="today" :query="logQuery" />
       </section>
 
-    </template>
-
-    <section class="card card--feature span-2 tall" aria-labelledby="top-works-heading">
-      <div class="card__head">
-        <span class="card__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M8 21h8m-4-4v4M6 4h12v5a6 6 0 0 1-12 0V4Z" />
-          </svg>
-        </span>
-        <h2 id="top-works-heading">Most logged works</h2>
+      <div class="pair">
+        <section class="card" aria-labelledby="works-heading">
+          <h2 id="works-heading">Most logged works</h2>
+          <ErrorState v-if="works.error.value" :problem="works.error.value" retryable @retry="works.reload()" />
+          <LoadingState v-else-if="works.loading.value" label="Loading works…" />
+          <RankedList v-else-if="works.data.value?.items.length" :items="ranked(works.data.value.items, 'work')" covers />
+          <p v-else class="muted">Nothing logged in this time.</p>
+        </section>
+        <section class="card" aria-labelledby="creators-heading">
+          <h2 id="creators-heading">Most logged creators</h2>
+          <ErrorState v-if="creators.error.value" :problem="creators.error.value" retryable @retry="creators.reload()" />
+          <LoadingState v-else-if="creators.loading.value" label="Loading creators…" />
+          <RankedList v-else-if="creators.data.value?.items.length" :items="ranked(creators.data.value.items, 'creator')" />
+          <p v-else class="muted">Nothing logged in this time.</p>
+        </section>
       </div>
-      <LoadingState v-if="works.loading.value" label="Loading top works…" />
-      <ErrorState v-else-if="works.error.value" :problem="works.error.value" retryable @retry="works.reload()" />
-      <ol v-else class="ranked">
-        <li v-for="work in works.data.value?.items ?? []" :key="work.id" :style="{ '--share': share(work.count, works.data.value?.items) }">
-          <RouterLink :to="{ name: 'work', params: { id: work.id } }">{{ work.label }}</RouterLink>
-          <span class="ranked__count">{{ work.count }}</span>
-        </li>
-      </ol>
-    </section>
 
-    <section class="card card--feature span-2 tall" aria-labelledby="top-creators-heading">
-      <div class="card__head">
-        <span class="card__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M5 21a7 7 0 0 1 14 0" />
-          </svg>
-        </span>
-        <h2 id="top-creators-heading">Most logged creators</h2>
+      <div v-if="byType.length" class="pair">
+        <section class="card" aria-labelledby="types-heading">
+          <h2 id="types-heading">By type</h2>
+          <RankedList :items="byType" />
+        </section>
+        <section class="card" aria-labelledby="providers-heading">
+          <h2 id="providers-heading">By provider</h2>
+          <RankedList :items="byProvider" />
+        </section>
       </div>
-      <LoadingState v-if="creators.loading.value" label="Loading top creators…" />
-      <ErrorState v-else-if="creators.error.value" :problem="creators.error.value" retryable @retry="creators.reload()" />
-      <ol v-else class="ranked">
-        <li v-for="creator in creators.data.value?.items ?? []" :key="creator.id" :style="{ '--share': share(creator.count, creators.data.value?.items) }">
-          <RouterLink :to="{ name: 'creator', params: { id: creator.id } }">{{ creator.label }}</RouterLink>
-          <span class="ranked__count">{{ creator.count }}</span>
-        </li>
-      </ol>
-    </section>
-
-    <template v-if="summary.data.value">
-      <section class="card span-2" aria-labelledby="type-heading">
-        <h2 id="type-heading">By media type</h2>
-        <dl class="ranked ranked--plain">
-          <div v-for="[name, count] in mediaTypes" :key="name" :style="{ '--share': share(count, mediaTypes.map(([, value]) => ({ count: value }))) }">
-            <dt>{{ name }}</dt>
-            <dd class="ranked__count">{{ count }}</dd>
-          </div>
-        </dl>
-        <p v-if="!includeSubunits" class="muted">Sub-unit activity is excluded. Enable it above to include it.</p>
-      </section>
-      <section class="card span-2" aria-labelledby="provider-heading">
-        <h2 id="provider-heading">By provider</h2>
-        <dl class="ranked ranked--plain">
-          <div v-for="[name, count] in providers" :key="name" :style="{ '--share': share(count, providers.map(([, value]) => ({ count: value }))) }">
-            <dt>{{ name }}</dt>
-            <dd class="ranked__count">{{ count }}</dd>
-          </div>
-        </dl>
-      </section>
+      <p class="muted">Days and years are counted in UTC. What several providers logged at the same time counts once.</p>
     </template>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-/* Day heatmap: one square per day, seven rows (Mon–Sun) flowing into week columns that share the
-   tile's full width. Below a usable square size the strip scrolls instead of shrinking further. */
-.heatmap__scroll { overflow-x: auto; padding-bottom: var(--space-1); }
-.heatmap {
-  display: grid;
-  grid-template-columns: 2rem repeat(var(--weeks), minmax(0.6rem, 1fr));
-  gap: 3px;
-  min-width: 38rem;
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
-.heatmap__label { color: var(--text-muted); font-size: 0.7rem; line-height: 1; white-space: nowrap; align-self: end; padding-bottom: 0.3rem; }
-.heatmap__label--day { align-self: center; padding: 0; }
-.heatmap__cell { aspect-ratio: 1; border-radius: 3px; background: color-mix(in srgb, var(--accent) var(--tint, 0%), var(--ctp-surface0)); }
-.heatmap__cell--pad { background: none; }
-.level-1 { --tint: 28%; }
-.level-2 { --tint: 52%; }
-.level-3 { --tint: 76%; }
-.level-4 { --tint: 100%; }
-.heatmap__legend { display: flex; align-items: center; gap: 3px; margin-top: var(--space-1) !important; font-size: 0.7rem; color: var(--text-muted); }
-.heatmap__legend .heatmap__cell { width: 0.75rem; height: 0.75rem; }
-.heatmap__legend span:first-of-type { margin-left: var(--space-2); }
-.heatmap__legend span:last-of-type { margin-right: var(--space-2); }
-.field--inline { margin-left: auto; }
 
-/* Ranked rows carry a hairline bar scaled to the top count, so the drop-off reads at a glance. */
-.ranked { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; counter-reset: rank; }
-.ranked > li, .ranked > div {
+.total .metric {
+  margin-right: var(--space-1);
+}
+
+.pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.35rem var(--space-3);
-  padding: var(--space-1) 0;
-  font-variant-numeric: tabular-nums;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: var(--gap);
 }
-.ranked > li { counter-increment: rank; grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
-.ranked > li::before { content: counter(rank); color: var(--ctp-overlay1); font-size: 0.8rem; font-weight: 650; }
-.ranked > li::after, .ranked > div::after {
-  content: '';
-  grid-column: 1 / -1;
-  height: 2px;
-  width: calc(var(--share, 0) * 100%);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent) 40%, var(--ctp-surface0));
+
+.pair > .card > h2 {
+  margin-bottom: var(--space-2);
 }
-.ranked > li::after { grid-column: 2 / -1; }
-.ranked dt, .ranked dd { margin: 0; }
-.ranked__count { font-weight: 650; }
 </style>

@@ -161,12 +161,16 @@ class Config(BaseModel):
     # resolved secret can be swapped back out for its reference on the way to the API.
     env_refs: dict[str, str] = Field(default_factory=dict)
 
-    def is_file_pinned(self, path: str) -> bool:
-        """Report whether ``path`` (e.g. ``"api.port"``) was set in the YAML file.
+    def settings_in_force(self, provider_id: str, saved: object) -> dict[str, Any]:
+        """The settings a provider runs with.
 
-        A pinned setting is not editable in the UI, and the UI needs to say so.
+        ``saved`` is what its database row holds, which is what the web form edits. An empty or
+        missing row means nothing was ever saved there, so the file and environment apply.
         """
-        return path in self.file_pinned
+        if isinstance(saved, dict) and saved:
+            return dict(saved)
+        configured = self.providers.get(provider_id)
+        return dict(configured.settings) if configured is not None else {}
 
     def public_dict(self) -> dict[str, Any]:
         """The API/serialization view: no secret values anywhere.
@@ -199,13 +203,11 @@ def public_provider_settings(
     if not isinstance(settings, dict):
         return {}
 
-    from aggregato.providers.registry import discover_providers
+    from aggregato.providers.registry import find_provider
     from aggregato.providers.settings import UnsupportedProviderSchema, public_settings
 
     try:
-        info = next(
-            (item for item in discover_providers(provider_dir) if item.id == provider_id), None
-        )
+        info = find_provider(provider_id, provider_dir)
         return public_settings(info.config_schema, settings) if info is not None else {}
     except (RuntimeError, UnsupportedProviderSchema):
         return {}
@@ -237,7 +239,7 @@ def load_config(
         MissingTokenError: ``api.token``/``AGGREGATO_TOKEN`` is unset.
         ConfigError: The YAML file is unreadable or malformed, ``providers`` is not a mapping, or
             a non-provider setting references an unset ``${VAR}``. These are file-structure
-            failures, not the per-setting errors  wants tolerated — ignoring them would run
+            failures, not the per-setting errors that disable one provider — ignoring them would run
             the service on a configuration the operator never asked for.
     """
     env = os.environ if env is None else env

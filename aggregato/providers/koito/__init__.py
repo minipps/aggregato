@@ -80,7 +80,7 @@ from aggregato.providers.errors import (
 PAGE_SIZE = 100
 """Listens per request. Koito's own default, and its cap is 500 — a request over the cap is silently
 reduced to 100 rather than rejected, so asking for more buys nothing. A smaller page also means a
-crash loses less work, because the checkpoint boundary is the page ."""
+crash loses less work, because the checkpoint boundary is the page."""
 
 EPOCH_FLOOR = 1
 """The ``from`` value for a walk with no lower bound. Not ``0``: Koito treats a zero ``from`` as
@@ -88,7 +88,7 @@ EPOCH_FLOOR = 1
 
 
 class KoitoConfig(BaseModel):
-    """Settings for the Koito provider — and the settings form the UI renders ."""
+    """Settings for the Koito provider — and the settings form the UI renders."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -99,8 +99,8 @@ class KoitoConfig(BaseModel):
     )
     api_key: SecretStr = Field(
         min_length=1,
-        description="Koito API key, from Settings -> API keys on the server. Use a ${ENV_VAR} "
-        "reference to keep it out of the config file. Required whenever Koito's login gate is on.",
+        description="Koito API key, from Settings -> API keys on the server. Required whenever "
+        "Koito's login gate is on.",
     )
 
     @field_validator("base_url")
@@ -208,9 +208,9 @@ class KoitoProvider:
 
             for listen in listens:
                 # Before the record is yielded, so the payload the host retains is the one replay
-                # will read. This is the last point that knows the server the paths belong
-                # to. ponytail: an operator who moves the server keeps the old host in payloads
-                # already stored; re-polling restamps them, and the cache only fetches a URL once.
+                # will read. This is the last point that knows the server the paths belong to. An
+                # operator who moves the server keeps the old host in payloads already stored;
+                # re-polling restamps them, and the cache only fetches a URL once.
                 _absolutize_image(config, listen)
                 yield RawRecord(native_id=_native_id(listen), payload=listen)
 
@@ -241,8 +241,8 @@ class KoitoProvider:
 
         Returns:
             A ``NormalizedBatch`` — identical on every call for the same input. Every identifier in
-            the payload is extracted  and ``role_raw`` keeps Koito's own field name verbatim
-            . ``image_url`` is whichever size ``IMAGE_SIZES`` prefers, and only ever an
+            the payload is extracted, and ``role_raw`` keeps Koito's own field name
+            verbatim. ``image_url`` is whichever size ``IMAGE_SIZES`` prefers, and only ever an
             absolute URL — the host stores the platform's own artwork URL and never goes looking for
             art of its own.
 
@@ -328,7 +328,7 @@ class KoitoProvider:
             return CheckResult(ok=False, error_class=exc.error_class, detail=str(exc))
         except Exception as exc:
             # Deliberately broad, and it cannot be narrower here: naming `httpx2.TransportError`
-            # would mean importing httpx2, which the  import contract forbids in a provider
+            # would mean importing httpx2, which the import contract forbids in a provider
             # package. `check` is a diagnostic the operator asked for (contract §1), so a DNS
             # failure has to come back as the answer rather than as a crash in the settings UI.
             return CheckResult(
@@ -553,7 +553,7 @@ def _normalize_track(
         NormalizedCredit(
             creator_name=_require_text(artist.get("name")),
             # Koito does not say whether an artist is a person or a band, and guessing from
-            # the name is exactly the kind of invention  forbids.
+            # the name would invent a fact the platform never stated.
             creator_kind=CreatorKind.UNKNOWN,
             role=Role.PERFORMER,
             # Koito's own term for this field, verbatim: it has no word for the relationship beyond

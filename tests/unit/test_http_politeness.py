@@ -1,4 +1,4 @@
-"""The politeness guarantees are un-overridable .
+"""The politeness guarantees are un-overridable.
 
 The point of these tests is not that the limiter works — it is that a *provider* cannot make it not
 work.  says the floors are not negotiable, and a rule enforced only by review is the kind that
@@ -36,7 +36,7 @@ from aggregato.providers.http import (
 )
 from tests.conftest import FROZEN_NOW
 
-# Deterministic jitter: testing guidance makes randomness injectable rather than ambient.
+# Deterministic jitter: tests make randomness injectable rather than ambient.
 FIXED_RNG = 1234
 
 
