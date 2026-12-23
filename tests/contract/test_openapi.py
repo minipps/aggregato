@@ -254,3 +254,31 @@ def test_the_enum_schemas_match_the_domain_vocabularies(contract: dict[str, Any]
     ]
     for name, enum in pairs:
         assert set(schemas[name]["enum"]) == {m.value for m in enum}, name
+
+
+def test_query_parameters_match_the_contract(
+    contract: dict[str, Any], served: dict[str, Any]
+) -> None:
+    """A documented filter the server ignores looks to a client like one that matched everything."""
+
+    def documented(parameters: list[dict[str, Any]]) -> set[str]:
+        shared = contract["components"]["parameters"]
+        resolved = [
+            shared[item["$ref"].rsplit("/", 1)[1]] if "$ref" in item else item
+            for item in parameters
+        ]
+        return {item["name"] for item in resolved if item["in"] == "query"}
+
+    for path, spec in contract["paths"].items():
+        for method in {"get", "post", "put", "patch", "delete"} & set(spec):
+            operation = served["paths"][f"{API_PREFIX}{path}"][method]
+            accepted = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
+            assert documented(spec[method].get("parameters", [])) == accepted, f"{method} {path}"
+
+
+@pytest.mark.parametrize("name", ["Work", "Entry", "Credit", "CreatorRef", "Rating", "Opinion"])
+def test_browsing_shapes_document_every_field(
+    contract: dict[str, Any], served: dict[str, Any], name: str
+) -> None:
+    documented = contract["components"]["schemas"][name]["properties"]
+    assert set(documented) == set(served["components"]["schemas"][name]["properties"])

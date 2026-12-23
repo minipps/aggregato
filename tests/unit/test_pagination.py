@@ -94,6 +94,11 @@ def test_int_does_not_come_back_as_a_string() -> None:
     assert decoded.value == 7
 
 
+def test_text_round_trips_and_is_not_read_as_anything_else() -> None:
+    raw = encode_cursor(Cursor(sort="title", value="1984", id="7"))
+    assert decode_cursor(raw, "title").value == "1984"
+
+
 def test_null_score_round_trips_as_none() -> None:
     decoded = decode_cursor(encode_cursor(Cursor("score", None, "e-1")), "score")
     assert decoded.value is None

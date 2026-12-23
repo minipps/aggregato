@@ -123,7 +123,15 @@ paths:
         - { name: year, in: query, schema: { type: integer } }
         - $ref: "#/components/parameters/provider"
         - { name: creator, in: query, schema: { type: string, format: uuid } }
+        - { name: role, in: query, description: "With creator, asks for one credit that has both.", schema: { $ref: "#/components/schemas/Role" } }
         - { name: has_opinion, in: query, schema: { type: boolean } }
+        - name: sort
+          in: query
+          description: >-
+            last_logged_at and score are those of the work itself, not of its sub-units. A work
+            without the sorted value comes last in either order.
+          schema: { type: string, enum: [created_at, last_logged_at, title, release_year, score], default: created_at }
+        - { name: order, in: query, description: Defaults to asc for title and desc for the rest, schema: { type: string, enum: [asc, desc] } }
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/cursor"
       responses:
@@ -247,6 +255,8 @@ paths:
         - { name: q, in: query, schema: { type: string }, description: "Part of any name the creator is credited under, ignoring case, accents, and a leading article." }
         - $ref: "#/components/parameters/mediaType"
         - $ref: "#/components/parameters/mediaFamily"
+        - { name: sort, in: query, schema: { type: string, enum: [created_at, name, logged_count], default: created_at } }
+        - { name: order, in: query, description: Defaults to asc for name and desc for the rest, schema: { type: string, enum: [asc, desc] } }
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/cursor"
       responses:
@@ -720,6 +730,8 @@ paths:
       tags: [log]
       parameters:
         - { name: period, in: query, schema: { type: string, enum: [all, year, month, week, day] } }
+        - { name: from, in: query, description: Inclusive lower bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Inclusive upper bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
         - { name: include_subunits, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
@@ -734,7 +746,9 @@ paths:
       parameters:
         - { name: group, in: query, required: true, schema: { type: string, enum: [work, creator] } }
         - { name: role, in: query, schema: { $ref: "#/components/schemas/Role" } }
-        - $ref: "#/components/parameters/mediaType"
+        - { name: media_type, in: query, schema: { $ref: "#/components/schemas/MediaType" } }
+        - { name: from, in: query, description: Inclusive lower bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Inclusive upper bound on logged_at; without an offset it is read as UTC, schema: { type: string, format: date-time } }
         - { name: include_subunits, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
@@ -983,6 +997,7 @@ components:
       properties:
         raw: { type: number, nullable: true }
         scale_id: { type: string, nullable: true }
+        scale_max: { type: number, nullable: true, description: The highest rating the scale has }
         normalized: { type: integer, nullable: true, minimum: 0, maximum: 100 }
 
     ExternalId:
@@ -1008,6 +1023,20 @@ components:
         image: { type: string, nullable: true, description: Local cached image path, never a third-party URL }
         entry_count: { type: integer }
         providers: { type: array, items: { type: string } }
+        creators:
+          type: array
+          description: Up to three creators the work is known by, such as a film's directors or an album's performers
+          items: { $ref: "#/components/schemas/CreatorRef" }
+        rating:
+          description: The best live rating of the work itself, the one `sort=score` uses
+          oneOf: [{ $ref: "#/components/schemas/Rating" }, { type: "null" }]
+
+    CreatorRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
 
     WorkDetail:
       allOf:
@@ -1048,6 +1077,11 @@ components:
           properties:
             value: { type: number }
             unit: { type: string }
+        rating:
+          description: From the opinion on the same platform record, the one `sort=score` uses
+          oneOf: [{ $ref: "#/components/schemas/Rating" }, { type: "null" }]
+        is_liked: { type: boolean, nullable: true }
+        has_review: { type: boolean }
         ingested_at: { type: string, format: date-time }
         deleted_at: { type: string, format: date-time, nullable: true }
 
@@ -1068,9 +1102,11 @@ components:
 
     Credit:
       type: object
-      required: [id, creator_id, role, position, source, link_confidence]
+      required: [id, work_id, work_title, creator_id, role, position, source, link_confidence]
       properties:
         id: { type: integer, format: int64 }
+        work_id: { type: string, format: uuid }
+        work_title: { type: string }
         creator_id: { type: string, format: uuid }
         creator_name: { type: string }
         role: { $ref: "#/components/schemas/Role" }

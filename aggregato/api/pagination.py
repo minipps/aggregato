@@ -33,19 +33,27 @@ from sqlalchemy import Column, ColumnElement, and_, literal, or_, tuple_
 SortKey = Literal["logged_at", "ingested_at", "score"]
 """The ``sort`` values the ``/entries`` contract permits."""
 
-CursorKey = SortKey | Literal["created_at", "updated_at", "started_at", "performed_at"]
+WorkSortKey = Literal["created_at", "last_logged_at", "title", "release_year", "score"]
+"""The ``sort`` values the ``/works`` contract permits."""
+
+CreatorSortKey = Literal["created_at", "name", "logged_count"]
+"""The ``sort`` values the ``/creators`` contract permits."""
+
+CursorKey = (
+    SortKey | WorkSortKey | CreatorSortKey | Literal["updated_at", "started_at", "performed_at"]
+)
 """Every column a cursor can be issued for.
 
-Wider than :data:`SortKey` because ``/works`` and ``/opinions`` have no ``sort`` parameter but
-still page by keyset: they order by ``created_at`` and ``updated_at`` respectively. The key is
-carried in the cursor so one endpoint's cursor cannot be replayed against another's column.
+Wider than the ``sort`` parameters because some lists have a fixed order and still page by keyset.
+The key is carried in the cursor so one endpoint's cursor cannot be replayed against another's
+column.
 """
 
 SortOrder = Literal["asc", "desc"]
-"""The ``order`` values the ``/entries`` contract permits."""
+"""The ``order`` values the contract permits."""
 
-CursorValue = datetime | int | None
-"""What a sort column can hold: a timestamp, a normalized score, or nothing."""
+CursorValue = datetime | int | str | None
+"""What a sort column can hold: a timestamp, a score or count, a sort name, or nothing."""
 
 LIMIT_MIN: Final = 1
 LIMIT_MAX: Final = 200
@@ -53,7 +61,10 @@ LIMIT_DEFAULT: Final = 50
 
 _DATETIME_TAG: Final = "dt"
 _INT_TAG: Final = "int"
+_TEXT_TAG: Final = "str"
 _NULL_TAG: Final = "null"
+
+_UNSUPPORTED_VALUE: Final = "cursor values must be a datetime, an int, a string, or None"
 
 
 class InvalidCursor(ValueError):
@@ -126,7 +137,7 @@ def encode_cursor(cursor: Cursor) -> str:
         Unpadded URL-safe base64 of a compact JSON object.
 
     Raises:
-        TypeError: If ``value`` is not a datetime, an int, or ``None``.
+        TypeError: If ``value`` is not a datetime, an int, a string, or ``None``.
     """
     tag, raw = _encode_value(cursor.value)
     payload = json.dumps(
@@ -249,11 +260,13 @@ def _encode_value(value: CursorValue) -> tuple[str, Any]:
             return _DATETIME_TAG, value.astimezone(UTC).isoformat()
         case bool():
             # bool is an int subclass; no sort column is boolean, so reject rather than coerce.
-            raise TypeError("cursor values must be a datetime, an int, or None")
+            raise TypeError(_UNSUPPORTED_VALUE)
         case int():
             return _INT_TAG, value
+        case str():
+            return _TEXT_TAG, value
         case _:
-            raise TypeError("cursor values must be a datetime, an int, or None")
+            raise TypeError(_UNSUPPORTED_VALUE)
 
 
 def _decode_value(tag: object, raw: object) -> CursorValue:
@@ -261,6 +274,9 @@ def _decode_value(tag: object, raw: object) -> CursorValue:
     if tag == _NULL_TAG and raw is None:
         return None
     if tag == _INT_TAG and isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    # PostgreSQL text cannot hold a NUL, so no stored name has one and binding one would fail.
+    if tag == _TEXT_TAG and isinstance(raw, str) and "\0" not in raw:
         return raw
     if tag == _DATETIME_TAG and isinstance(raw, str):
         try:

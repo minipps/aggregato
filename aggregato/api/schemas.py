@@ -44,10 +44,11 @@ IMAGE_PATH: Final = "/api/v1/media/image/"
 
 
 class Rating(BaseModel):
-    """Raw value, scale, and normalized value — always all three."""
+    """Raw value, scale, and normalized value — always all three, with the scale's top value."""
 
     raw: float | None
     scale_id: str | None
+    scale_max: float | None = None
     normalized: int | None
 
 
@@ -71,6 +72,8 @@ class Credit(BaseModel):
     """A creator's involvement, including how the identity was established."""
 
     id: int
+    work_id: uuid.UUID
+    work_title: str
     creator_id: uuid.UUID
     creator_name: str
     role: Role
@@ -105,8 +108,19 @@ class CreatorDetail(Creator):
     credits_by_role: dict[str, list[Credit]] = Field(default_factory=dict)
 
 
+class CreatorRef(BaseModel):
+    """A creator named beside a work's title."""
+
+    id: uuid.UUID
+    name: str
+
+
 class Work(BaseModel):
-    """A work. ``media_family`` is derived from ``media_type``, never stored."""
+    """A work. ``media_family`` is derived from ``media_type``, never stored.
+
+    ``creators`` are the few the work is known by, not every credit, and ``rating`` is the best
+    live one of the work itself.
+    """
 
     id: uuid.UUID
     media_type: MediaType
@@ -119,10 +133,16 @@ class Work(BaseModel):
     image: str | None = None
     entry_count: int = 0
     providers: list[str] = Field(default_factory=list)
+    creators: list[CreatorRef] = Field(default_factory=list)
+    rating: Rating | None = None
 
 
 class Entry(BaseModel):
-    """One logged event. ``logged_precision`` is required alongside ``logged_at``."""
+    """One logged event. ``logged_precision`` is required alongside ``logged_at``.
+
+    ``rating``, ``is_liked``, and ``has_review`` come from the opinion on the same platform record,
+    the one ``sort=score`` and ``has_review`` read.
+    """
 
     id: int
     work_id: uuid.UUID
@@ -133,6 +153,9 @@ class Entry(BaseModel):
     logged_precision: LoggedPrecision
     subject_ref: dict[str, int] | None = None
     progress: Progress | None = None
+    rating: Rating | None = None
+    is_liked: bool | None = None
+    has_review: bool = False
     ingested_at: datetime
     deleted_at: datetime | None = None
 
@@ -193,11 +216,15 @@ def work_from_row(row: Row[Any], aggregate: WorkAggregate) -> Work:
         image=image_path(row.image_url),
         entry_count=aggregate.entry_count,
         providers=aggregate.providers,
+        creators=[CreatorRef(id=creator.id, name=creator.name) for creator in aggregate.creators],
+        rating=None if aggregate.rating is None else _rating(aggregate.rating),
     )
 
 
-def entry_from_row(row: Row[Any], work: Work | None = None) -> Entry:
-    """Build an ``Entry`` from a row of ``entries``, optionally embedding its work."""
+def entry_from_row(
+    row: Row[Any], work: Work | None = None, opinion: Row[Any] | None = None
+) -> Entry:
+    """Build an ``Entry`` from a row of ``entries``, its work, and its record's opinion."""
     return Entry(
         id=row.id,
         work_id=row.work_id,
@@ -208,22 +235,21 @@ def entry_from_row(row: Row[Any], work: Work | None = None) -> Entry:
         logged_precision=LoggedPrecision(row.logged_precision),
         subject_ref=row.subject_ref,
         progress=_progress(row.progress_value, row.progress_unit),
+        rating=None if opinion is None or opinion.rating_raw is None else _rating(opinion),
+        is_liked=None if opinion is None else opinion.is_liked,
+        has_review=opinion is not None and opinion.review_text is not None,
         ingested_at=row.ingested_at,
         deleted_at=row.deleted_at,
     )
 
 
 def opinion_from_row(row: Row[Any]) -> Opinion:
-    """Build an ``Opinion`` from a row of ``opinions``."""
+    """Build an ``Opinion`` from a row of :func:`~aggregato.api.queries.opinions_with_scale`."""
     return Opinion(
         id=row.id,
         work_id=row.work_id,
         provider_id=row.provider_id,
-        rating=Rating(
-            raw=_number(row.rating_raw),
-            scale_id=row.rating_scale_id,
-            normalized=row.rating_normalized,
-        ),
+        rating=_rating(row),
         subject_ref=row.subject_ref,
         is_liked=row.is_liked,
         review_text=row.review_text,
@@ -234,9 +260,11 @@ def opinion_from_row(row: Row[Any]) -> Opinion:
 
 
 def credit_from_row(row: Row[Any]) -> Credit:
-    """Build a ``Credit`` from a row of ``work_credits`` joined to ``creators``."""
+    """Build a ``Credit`` from ``work_credits`` joined to the creator's name and work's title."""
     return Credit(
         id=row.id,
+        work_id=row.work_id,
+        work_title=row.work_title,
         creator_id=row.creator_id,
         creator_name=row.creator_name,
         role=Role(row.role),
@@ -263,6 +291,15 @@ def image_path(image_url: str | None) -> str | None:
     if not image_url:
         return None
     return f"{IMAGE_PATH}{sha256(image_url.encode()).hexdigest()}"
+
+
+def _rating(row: Row[Any]) -> Rating:
+    return Rating(
+        raw=_number(row.rating_raw),
+        scale_id=row.rating_scale_id,
+        scale_max=_number(row.rating_scale_max),
+        normalized=row.rating_normalized,
+    )
 
 
 def _progress(value: Decimal | None, unit: str | None) -> Progress | None:

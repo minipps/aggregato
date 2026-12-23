@@ -154,6 +154,8 @@ provider_items = Table(
     Index("ix_provider_items_work_id", "work_id"),
 )
 
+_LIVE_WHOLE_WORK = text("deleted_at IS NULL AND subject_ref IS NULL")
+
 entries = Table(
     "entries",
     metadata,
@@ -218,25 +220,29 @@ entries = Table(
     # The default keyset order. id breaks ties so the order is total, and no row
     # is skipped or repeated when timestamps collide — which they will, in bulk-imported history.
     Index("ix_entries_logged_at_id", text("logged_at DESC"), text("id DESC")),
-    Index("ix_entries_work_id", "work_id"),
+    # A work's own history, its latest entry, and the search for the same event from another
+    # provider, which would otherwise read every entry of an often-played track.
+    Index("ix_entries_work_id_logged_at", "work_id", "logged_at"),
     Index("ix_entries_provider_id", "provider_id"),
     Index("ix_entries_provider_item_id", "provider_item_id"),
     Index("ix_entries_ingested_at_id", text("ingested_at DESC"), text("id DESC")),
     # The common log path excludes tombstones and sub-units before applying either keyset sort.
-    # These composite indexes keep that predicate and each permitted entry sort on one index walk.
+    # These keep that predicate and each permitted entry sort on one index walk. The predicate is
+    # the indexes' own condition, not leading columns: SQLite would take those for the best match
+    # of any query over live entries, and read the whole archive to count one work's.
     Index(
         "ix_entries_active_logged_at_id",
-        "deleted_at",
-        "subject_ref",
         text("logged_at DESC"),
         text("id DESC"),
+        sqlite_where=_LIVE_WHOLE_WORK,
+        postgresql_where=_LIVE_WHOLE_WORK,
     ),
     Index(
         "ix_entries_active_ingested_at_id",
-        "deleted_at",
-        "subject_ref",
         text("ingested_at DESC"),
         text("id DESC"),
+        sqlite_where=_LIVE_WHOLE_WORK,
+        postgresql_where=_LIVE_WHOLE_WORK,
     ),
 )
 
@@ -290,9 +296,10 @@ opinions = Table(
     # ``opinion_facts`` groups a live provider item before entries can sort by its score.
     Index(
         "ix_opinions_active_provider_item_rating",
-        "deleted_at",
         "provider_item_id",
         text("rating_normalized DESC"),
+        sqlite_where=text("deleted_at IS NULL"),
+        postgresql_where=text("deleted_at IS NULL"),
     ),
 )
 

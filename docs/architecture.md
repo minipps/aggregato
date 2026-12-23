@@ -37,6 +37,8 @@ These are targets, not capacity claims for every deployment. The bench suite cov
 |---|---|
 | Filtered entries, first page at 1M rows | p95 under 1,000 ms |
 | Filtered entries, deep page at 1M rows | Within 20% of first-page latency |
+| Works, creators, and the last week's statistics, one page at 1M rows | Under 250 ms |
+| All-time statistics and creators sorted by logged entries at 1M rows | Under 5 s |
 | Ingest scaling, 10k to 1M rows | No more than 10% throughput regression |
 | Ingest scaling, 1,000 to 50,000 works | No more than 50% more time per record |
 | Resync of unchanged records | At most a fifth of the time to write them |

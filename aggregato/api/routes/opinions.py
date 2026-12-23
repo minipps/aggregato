@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement
 from starlette.requests import Request
 
 from aggregato.api.pagination import clamp_limit
-from aggregato.api.queries import aggregate_filters, fetch_page
+from aggregato.api.queries import aggregate_filters, fetch_page, opinions_with_scale
 from aggregato.api.schemas import Opinion, PageResponse, opinion_from_row
 from aggregato.db.engine import transaction
 from aggregato.db.schema import opinions
@@ -47,7 +47,7 @@ async def list_opinions(
     async with transaction(request.app.state.engine) as conn:
         page = await fetch_page(
             conn,
-            select(opinions).where(*conditions),
+            opinions_with_scale().where(*conditions),
             sort_col=opinions.c.updated_at,
             id_col=opinions.c.id,
             sort="updated_at",

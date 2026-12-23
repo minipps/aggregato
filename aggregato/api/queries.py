@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from sqlalchemy import (
@@ -54,14 +54,19 @@ from aggregato.db.schema import (
     opinions,
     provider_items,
     providers,
+    rating_scales,
     work_credits,
     works,
 )
 from aggregato.db.search import review_condition, work_title_condition
 from aggregato.domain.enums import MediaFamily, MediaType, Role
 from aggregato.domain.families import types_in_families
+from aggregato.domain.main_roles import main_roles
 
 _BAD_REQUEST: Final = 400
+
+#: How many names introduce a work in a list. A compilation can credit dozens of performers.
+_MAIN_CREATORS: Final = 3
 
 # Labels the keyset machinery adds to every paged statement. Named rather than positional so a route
 # can select whatever columns it likes without knowing where these land.
@@ -93,6 +98,24 @@ def aggregate_filters(
     if not include_deleted:
         conditions.append(deleted_at_col.is_(None))
     return conditions
+
+
+def logged_between(start: datetime | None, end: datetime | None) -> list[ColumnElement[bool]]:
+    """Restrict entries to an inclusive span of ``logged_at``.
+
+    A bound without an offset is read as UTC. Every stored timestamp is UTC, and the alternative is
+    refusing ``from=2026-01-01``.
+    """
+    conditions: list[ColumnElement[bool]] = []
+    if start is not None:
+        conditions.append(entries.c.logged_at >= _utc(start))
+    if end is not None:
+        conditions.append(entries.c.logged_at <= _utc(end))
+    return conditions
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def not_a_cross_provider_echo(
@@ -288,22 +311,34 @@ def _cursor_value(value: Any) -> CursorValue:
     """Coerce a sort column's value into what the cursor codec accepts."""
     if isinstance(value, datetime):
         return value
-    if value is None or isinstance(value, int):
+    if value is None or isinstance(value, int | str):
         return value
     raise TypeError(f"sort column returned {type(value).__name__}, which no cursor can carry")
 
 
 @dataclass(frozen=True, slots=True)
+class MainCreator:
+    """A creator named beside a work's title."""
+
+    id: uuid.UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class WorkAggregate:
-    """The per-work counts the ``Work`` schema carries, computed for a whole page at once.
+    """What the ``Work`` schema carries beyond its own row, computed for a whole page at once.
 
     Attributes:
         entry_count: Entries against the work, under the caller's sub-unit and tombstone defaults.
         providers: Every provider that has an item for this work, sorted.
+        creators: Who the work is by, in billing order; see :func:`_main_creators`.
+        rating: The opinion row with the best live rating of the work itself, or ``None``.
     """
 
     entry_count: int = 0
     providers: list[str] = field(default_factory=list)
+    creators: list[MainCreator] = field(default_factory=list)
+    rating: Row[Any] | None = None
 
 
 async def work_aggregates(
@@ -313,7 +348,7 @@ async def work_aggregates(
     include_subunits: bool = False,
     include_deleted: bool = False,
 ) -> dict[uuid.UUID, WorkAggregate]:
-    """``entry_count`` and ``providers`` for every work on a page, in two statements.
+    """Counts, providers, main creators, and best rating for a page of works, one statement each.
 
     ``entry_count`` is a work-level aggregate, so it obeys the sub-unit default: by default an
     18-episode season counts as the entries logged against the season itself, not against episodes.
@@ -358,12 +393,64 @@ async def work_aggregates(
     for row in items:
         providers.setdefault(row.work_id, []).append(row.provider_id)
 
+    named = await _main_creators(conn, ids)
+    ratings: dict[uuid.UUID, Row[Any]] = {}
+    for row in await conn.execute(
+        opinions_with_scale()
+        .where(
+            opinions.c.work_id.in_(ids),
+            opinions.c.rating_normalized.is_not(None),
+            opinions.c.subject_ref.is_(None),
+            opinions.c.deleted_at.is_(None),
+        )
+        .order_by(opinions.c.rating_normalized.desc(), opinions.c.id)
+    ):
+        ratings.setdefault(row.work_id, row)
+
     return {
         work_id: WorkAggregate(
-            entry_count=by_work.get(work_id, 0), providers=providers.get(work_id, [])
+            entry_count=by_work.get(work_id, 0),
+            providers=providers.get(work_id, []),
+            creators=named.get(work_id, []),
+            rating=ratings.get(work_id),
         )
-        for work_id in set(by_work) | set(providers)
+        for work_id in {*by_work, *providers, *named, *ratings}
     }
+
+
+async def _main_creators(
+    conn: AsyncConnection, work_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[MainCreator]]:
+    """Who each work is by: the creators in the best role it has credits for, first-billed first."""
+    ranked = [
+        (and_(works.c.media_type == str(media_type), work_credits.c.role == str(role)), rank)
+        for media_type in MediaType
+        for rank, role in enumerate(main_roles(media_type))
+    ]
+    rank = case(*ranked)
+    rows = await conn.execute(
+        select(work_credits.c.work_id, creators.c.id, creators.c.name, rank.label("rank"))
+        .select_from(
+            work_credits.join(works, works.c.id == work_credits.c.work_id).join(
+                creators, creators.c.id == work_credits.c.creator_id
+            )
+        )
+        .where(work_credits.c.work_id.in_(work_ids), rank.is_not(None))
+        .order_by(work_credits.c.work_id, rank, work_credits.c.position, work_credits.c.id)
+    )
+    best: dict[uuid.UUID, int] = {}
+    named: dict[uuid.UUID, list[MainCreator]] = {}
+    for row in rows:
+        makers = named.setdefault(row.work_id, [])
+        creator = MainCreator(id=row.id, name=row.name)
+        # Two providers crediting the same person are one name.
+        if (
+            row.rank == best.setdefault(row.work_id, row.rank)
+            and creator not in makers
+            and len(makers) < _MAIN_CREATORS
+        ):
+            makers.append(creator)
+    return named
 
 
 async def work_rows(
@@ -395,6 +482,7 @@ async def credits_for(
         select(
             work_credits.c.id,
             work_credits.c.work_id,
+            works.c.title.label("work_title"),
             work_credits.c.creator_id,
             creators.c.name.label("creator_name"),
             work_credits.c.role,
@@ -404,7 +492,11 @@ async def credits_for(
             work_credits.c.source,
             work_credits.c.link_confidence,
         )
-        .select_from(work_credits.join(creators, creators.c.id == work_credits.c.creator_id))
+        .select_from(
+            work_credits.join(creators, creators.c.id == work_credits.c.creator_id).join(
+                works, works.c.id == work_credits.c.work_id
+            )
+        )
         .where(work_credits.c.work_id.in_(ids))
         .order_by(work_credits.c.work_id, work_credits.c.position, work_credits.c.id)
     )
@@ -422,6 +514,26 @@ def title_matches(dialect: str, work_id: ColumnElement[Any], term: str) -> Colum
 def review_matches(dialect: str, term: str) -> ColumnElement[bool]:
     """Restrict entries to provider items with matching indexed review text."""
     return review_condition(dialect, entries.c.provider_item_id, term)
+
+
+def opinions_with_scale() -> Select[Any]:
+    """Opinions with the top of their rating scale, without which a raw rating says little."""
+    return select(opinions, rating_scales.c.max_value.label("rating_scale_max")).outerjoin(
+        rating_scales, rating_scales.c.id == opinions.c.rating_scale_id
+    )
+
+
+async def item_opinions(
+    conn: AsyncConnection, provider_item_ids: Sequence[int], *, include_deleted: bool = False
+) -> dict[int, Row[Any]]:
+    """The opinion each listed provider item holds, by item id. An item holds at most one."""
+    ids = list(dict.fromkeys(provider_item_ids))
+    if not ids:
+        return {}
+    statement = opinions_with_scale().where(opinions.c.provider_item_id.in_(ids))
+    if not include_deleted:
+        statement = statement.where(opinions.c.deleted_at.is_(None))
+    return {row.provider_item_id: row for row in await conn.execute(statement)}
 
 
 def opinion_facts(*, include_deleted: bool) -> Any:

@@ -3,8 +3,8 @@
 ``media_family`` is derived from ``media_type`` on the way out and never stored.
 The two can never disagree. ``entry_count`` and ``providers`` are batched per page, not per row.
 
-``/works`` has no ``sort`` parameter, so it pages by ``(created_at desc, id desc)`` — a total order
-with the same keyset guarantees as the feed. ``/works/{id}`` answers with the parent and the
+``/works`` pages by ``(created_at desc, id desc)`` unless asked for another order. Every order has
+the same keyset guarantees as the feed. ``/works/{id}`` answers with the parent and the
 sibling seasons as well, which is what lets a client walk the hierarchy without a request per hop.
 """
 
@@ -14,19 +14,21 @@ import uuid
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Query
-from sqlalchemy import ColumnElement, Row, and_, exists, select
+from sqlalchemy import ColumnElement, Row, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.requests import Request
 
 from aggregato.api.errors import ProblemError
-from aggregato.api.pagination import LIMIT_MAX, clamp_limit
+from aggregato.api.pagination import LIMIT_MAX, SortOrder, WorkSortKey, clamp_limit
 from aggregato.api.queries import (
     WorkAggregate,
     aggregate_filters,
     credit_filter,
     credits_for,
     fetch_page,
+    item_opinions,
     media_type_values,
+    opinions_with_scale,
     provider_filter,
     title_matches,
     work_aggregates,
@@ -43,7 +45,7 @@ from aggregato.api.schemas import (
 )
 from aggregato.db.engine import transaction
 from aggregato.db.schema import entries, external_ids, opinions, works
-from aggregato.domain.enums import MediaFamily, MediaType
+from aggregato.domain.enums import MediaFamily, MediaType, Role
 
 router = APIRouter(tags=["log"])
 
@@ -66,15 +68,21 @@ async def list_works(
     year: int | None = None,
     provider: Annotated[list[str] | None, Query()] = None,
     creator: uuid.UUID | None = None,
+    role: Role | None = None,
     has_opinion: bool | None = None,
+    sort: WorkSortKey = "created_at",
+    order: SortOrder | None = None,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> PageResponse[Work]:
-    """One keyset page of works, most recently added first.
+    """One keyset page of works, most recently added first by default.
 
     Inputs: the contract's filters. ``media_family`` expands to its member media types;
     ``provider`` matches any provider holding an item for the work, so a work known only through a
-    rating still matches; ``q`` searches indexed titles, including original-language forms.
+    rating still matches; ``q`` searches indexed titles, including original-language forms;
+    ``creator`` and ``role`` together ask for one credit with both. ``order`` defaults to
+    ascending for titles and descending for the rest. A work without the sorted value comes last
+    either way.
 
     Failure modes: 400 problem+json for a cursor this API did not issue; 401 without credentials.
     """
@@ -87,7 +95,7 @@ async def list_works(
     provided = provider_filter(works.c.id, provider)
     if provided is not None:
         conditions.append(provided)
-    credited = credit_filter(works.c.id, creator, None)
+    credited = credit_filter(works.c.id, creator, role)
     if credited is not None:
         conditions.append(credited)
     if has_opinion is not None:
@@ -104,10 +112,10 @@ async def list_works(
         page = await fetch_page(
             conn,
             select(works).where(*conditions),
-            sort_col=works.c.created_at,
+            sort_col=_sort_column(sort),
             id_col=works.c.id,
-            sort="created_at",
-            order="desc",
+            sort=sort,
+            order=order or ("asc" if sort == "title" else "desc"),
             cursor=cursor,
             limit=clamp_limit(limit),
         )
@@ -117,6 +125,37 @@ async def list_works(
         items=[work_from_row(row, aggregates.get(row.id, WorkAggregate())) for row in page.items],
         next_cursor=page.next_cursor,
     )
+
+
+def _sort_column(sort: WorkSortKey) -> ColumnElement[Any]:
+    """The value a ``sort`` names. Activity and scores are those of the work itself."""
+    match sort:
+        case "title":
+            return works.c.sort_title
+        case "release_year":
+            return works.c.release_year
+        case "last_logged_at":
+            return (
+                select(func.max(entries.c.logged_at))
+                .where(
+                    entries.c.work_id == works.c.id,
+                    entries.c.subject_ref.is_(None),
+                    entries.c.deleted_at.is_(None),
+                )
+                .scalar_subquery()
+            )
+        case "score":
+            return (
+                select(func.max(opinions.c.rating_normalized))
+                .where(
+                    opinions.c.work_id == works.c.id,
+                    opinions.c.subject_ref.is_(None),
+                    opinions.c.deleted_at.is_(None),
+                )
+                .scalar_subquery()
+            )
+        case _:
+            return works.c.created_at
 
 
 @router.get("/works/{id}", response_model=WorkDetail)
@@ -179,6 +218,7 @@ async def get_work(
         entry_rows, opinion_rows = await _records_for(
             conn, work_id, include_subunits=include_subunits
         )
+        judged = await item_opinions(conn, [r.provider_item_id for r in entry_rows])
 
     aggregate = aggregates.get(work_id, WorkAggregate())
     base = work_from_row(row, aggregate)
@@ -186,7 +226,7 @@ async def get_work(
         **base.model_dump(),
         external_ids=[external_id_from_row(r) for r in identifiers],
         credits=[credit_from_row(r) for r in credits],
-        entries=[entry_from_row(r) for r in entry_rows],
+        entries=[entry_from_row(r, opinion=judged.get(r.provider_item_id)) for r in entry_rows],
         opinions=[opinion_from_row(r) for r in opinion_rows],
         parent=(
             None
@@ -219,7 +259,7 @@ async def _records_for(
     )
     opinion_rows = list(
         await conn.execute(
-            select(opinions)
+            opinions_with_scale()
             .where(
                 opinions.c.work_id == work_id,
                 *aggregate_filters(

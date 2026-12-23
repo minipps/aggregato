@@ -8,12 +8,13 @@ from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import ColumnElement, Row, func, or_, select
+from sqlalchemy import BigInteger, ColumnElement, Row, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.selectable import Subquery
 from starlette.requests import Request
 
 from aggregato.api.errors import ProblemError
-from aggregato.api.pagination import clamp_limit
+from aggregato.api.pagination import CreatorSortKey, SortOrder, clamp_limit
 from aggregato.api.queries import aggregate_filters, fetch_page, not_a_cross_provider_echo
 from aggregato.api.schemas import (
     Creator,
@@ -31,8 +32,9 @@ from aggregato.db.schema import (
     creators,
     entries,
     work_credits,
+    works,
 )
-from aggregato.domain.enums import CreatorKind, MediaFamily, Role
+from aggregato.domain.enums import CreatorKind, MediaFamily, MediaType, Role
 from aggregato.ingest.titles import normalize_title
 
 router = APIRouter(tags=["identity"])
@@ -44,39 +46,57 @@ async def list_creators(
     kind: CreatorKind | None = None,
     role: Role | None = None,
     q: str | None = None,
+    media_type: Annotated[list[MediaType] | None, Query()] = None,
     media_family: Annotated[list[MediaFamily] | None, Query()] = None,
+    sort: CreatorSortKey = "created_at",
+    order: SortOrder | None = None,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> PageResponse[Creator]:
-    """List creators with their credit and whole-work logged counts.
+    """List creators with their credit and whole-work logged counts, newest first by default.
 
     ``q`` matches part of any name a creator is credited under, ignoring case, accents, and a
-    leading article.
+    leading article. ``role`` and ``media_type`` together ask for one credit with both. ``order``
+    defaults to ascending for names and descending for the rest.
     """
     conditions: list[ColumnElement[bool]] = []
     if kind is not None:
         conditions.append(creators.c.kind == str(kind))
     if q:
         conditions.append(_name_condition(q))
-    stmt = select(creators)
-    if role is not None or media_family:
-        stmt = stmt.join(work_credits, work_credits.c.creator_id == creators.c.id)
+    if role is not None or media_type:
+        credited = select(work_credits.c.creator_id)
         if role is not None:
-            conditions.append(work_credits.c.role == str(role))
-        if media_family:
-            stmt = stmt.join(creator_aliases, creator_aliases.c.creator_id == creators.c.id)
-            conditions.append(
-                creator_aliases.c.media_family.in_([str(value) for value in media_family])
+            credited = credited.where(work_credits.c.role == str(role))
+        if media_type:
+            credited = credited.join(works, works.c.id == work_credits.c.work_id).where(
+                works.c.media_type.in_([str(value) for value in media_type])
             )
-        stmt = stmt.distinct()
+        conditions.append(creators.c.id.in_(credited))
+    if media_family:
+        conditions.append(
+            creators.c.id.in_(
+                select(creator_aliases.c.creator_id).where(
+                    creator_aliases.c.media_family.in_([str(value) for value in media_family])
+                )
+            )
+        )
+    stmt = select(creators)
+    sort_col: ColumnElement[Any] = creators.c.created_at
+    if sort == "name":
+        sort_col = creators.c.sort_name
+    elif sort == "logged_count":
+        logged = _logged_totals()
+        stmt = stmt.outerjoin(logged, logged.c.creator_id == creators.c.id)
+        sort_col = func.coalesce(logged.c.total, 0)
     async with transaction(request.app.state.engine) as conn:
         page = await fetch_page(
             conn,
             stmt.where(*conditions),
-            sort_col=creators.c.created_at,
+            sort_col=sort_col,
             id_col=creators.c.id,
-            sort="created_at",
-            order="desc",
+            sort=sort,
+            order=order or ("asc" if sort == "name" else "desc"),
             cursor=cursor,
             limit=clamp_limit(limit),
         )
@@ -109,9 +129,14 @@ async def get_creator(request: Request, id: str) -> CreatorDetail:
         )
         credits = list(
             await conn.execute(
-                select(work_credits, creators.c.name.label("creator_name"))
-                .select_from(work_credits.join(creators))
+                select(
+                    work_credits,
+                    creators.c.name.label("creator_name"),
+                    works.c.title.label("work_title"),
+                )
+                .select_from(work_credits.join(creators).join(works))
                 .where(work_credits.c.creator_id == creator_id)
+                .order_by(works.c.sort_title, work_credits.c.id)
             )
         )
     grouped: dict[str, list[Credit]] = defaultdict(list)
@@ -153,6 +178,43 @@ def _name_condition(q: str) -> ColumnElement[bool]:
     )
 
 
+def _logged_totals() -> Subquery:
+    """Logged events per creator over the whole archive, for sorting by them.
+
+    The same number as ``logged_count`` in :func:`_creators`. An entry belongs to one work, so
+    counting per work first and adding up each creator's works never touches an entry twice.
+    """
+    per_work = (
+        select(entries.c.work_id, func.count().label("n"))
+        .where(*_counted())
+        .group_by(entries.c.work_id)
+        .subquery("per_work")
+    )
+    credited = (
+        select(work_credits.c.creator_id, work_credits.c.work_id).distinct().subquery("credited")
+    )
+    return (
+        # PostgreSQL adds whole numbers up to a decimal, which a cursor cannot carry.
+        select(credited.c.creator_id, cast(func.sum(per_work.c.n), BigInteger).label("total"))
+        .join(per_work, per_work.c.work_id == credited.c.work_id)
+        .group_by(credited.c.creator_id)
+        .subquery("logged_totals")
+    )
+
+
+def _counted() -> list[ColumnElement[bool]]:
+    """The entries a creator's count is made of: live, whole-work, and each event once."""
+    return [
+        *aggregate_filters(
+            entries.c.subject_ref,
+            entries.c.deleted_at,
+            include_subunits=False,
+            include_deleted=False,
+        ),
+        not_a_cross_provider_echo(),
+    ]
+
+
 async def _creators(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[Creator]:
     """Present a page of creators, reading the counts and families of all of them at once.
 
@@ -169,16 +231,7 @@ async def _creators(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[Cre
     logged_counts = await conn.execute(
         select(work_credits.c.creator_id, func.count(func.distinct(entries.c.id)).label("n"))
         .select_from(entries.join(work_credits, entries.c.work_id == work_credits.c.work_id))
-        .where(
-            work_credits.c.creator_id.in_(ids),
-            *aggregate_filters(
-                entries.c.subject_ref,
-                entries.c.deleted_at,
-                include_subunits=False,
-                include_deleted=False,
-            ),
-            not_a_cross_provider_echo(),
-        )
+        .where(work_credits.c.creator_id.in_(ids), *_counted())
         .group_by(work_credits.c.creator_id)
     )
     logged = {row.creator_id: int(row.n) for row in logged_counts}
