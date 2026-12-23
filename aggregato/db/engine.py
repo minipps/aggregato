@@ -1,8 +1,8 @@
 """The async SQLAlchemy engine.
 
 SQLAlchemy Core only — no ORM, no session, no repository layer. A ``Connection`` *is* the interface
-the writers and readers take, so the surface here is deliberately two functions: build an engine
-from a URL, and run a block inside one transaction.
+the writers and readers take, so the surface here is deliberately small: build an engine from a
+URL, and run a block inside a transaction.
 
 The same URL setting selects the dialect: ``sqlite+aiosqlite:///…`` for the default
 single-container install, ``postgresql+asyncpg://…`` past ~1M entries, with no other code change.
@@ -20,8 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 #: How long SQLite waits on a locked database before raising. WAL keeps readers off the writer's
 #: back, but two writers (the API and a sync run) still serialize, and the loser must wait rather
-#: than fail. The scheduler admits only one SQLite run at a time; this covers the remaining short
-#: API/retention write overlap without making lock waits unbounded.
+#: than fail. A sync commits in short batches, so a wait this long means something is stuck.
 SQLITE_BUSY_TIMEOUT_MS = 30_000
 
 
@@ -73,4 +72,25 @@ async def transaction(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
     propagates. Nothing is retried here; the retry ladder is the sync layer's job.
     """
     async with engine.begin() as conn:
+        yield conn
+
+
+@asynccontextmanager
+async def write_transaction(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
+    """Like :func:`transaction`, for a block that must be one transaction from its first statement.
+
+    Python's SQLite driver only opens a transaction at the first INSERT, UPDATE, or DELETE. In a
+    plain :func:`transaction`, what is read before that can be out of date by the time it is acted
+    on, and a savepoint opened before that commits its work at once, out of reach of a rollback.
+    Use this for a block that decides what to write from what it reads, or that uses savepoints.
+
+    No other process can write to a SQLite database during the block, so keep it short. On
+    PostgreSQL it is an ordinary transaction.
+
+    Failure modes: as :func:`transaction`. SQLite raises ``OperationalError`` on entry when another
+    writer holds the database for longer than :data:`SQLITE_BUSY_TIMEOUT_MS`.
+    """
+    async with engine.begin() as conn:
+        if conn.dialect.name == "sqlite":
+            await conn.exec_driver_sql("BEGIN IMMEDIATE")
         yield conn
