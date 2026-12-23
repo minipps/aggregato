@@ -15,7 +15,7 @@ from aggregato.api.clock import now as request_now
 from aggregato.api.errors import ProblemError
 from aggregato.api.pagination import clamp_limit
 from aggregato.api.queries import fetch_page
-from aggregato.api.routes.identity import MergeLogEntry, _entry
+from aggregato.api.routes.identity import MergeLogEntry, merge_log_entry
 from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction
 from aggregato.db.schema import merge_log, provider_items, resolution_queue
@@ -144,9 +144,7 @@ async def decide(request: Request, id: int, body: DecisionRequest) -> MergeLogEn
             .where(resolution_queue.c.id == id)
             .values(decided_at=now, decision=str(body.decision))
         )
-        # Re-read because JSON snapshot was amended above.
-        log = (await conn.execute(select(merge_log).where(merge_log.c.id == log.id))).one()
-        return _entry(log)
+        return await merge_log_entry(conn, log.id)
 
 
 async def _source_id(conn: Any, item: Any) -> uuid.UUID:

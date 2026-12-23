@@ -2,12 +2,14 @@
 
 The merge log keeps a JSON-safe copy of every row the operation changes.  This is deliberately a
 snapshot rather than a lossy "inverse" instruction: a merge can touch identifiers, provider items,
-and several kinds of child records. The merge log stores the prior rows needed for a guarded undo.
+and several kinds of child records. ``ingest/undo.py`` uses the prior rows to tell the identities
+apart again.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Set
 from datetime import datetime
 from typing import Any
 
@@ -37,7 +39,7 @@ async def merge_works(
     """Move every work-owned record to ``winner_id`` and retire the duplicates."""
     ids = _merge_ids(winner_id, loser_ids)
     await _require_rows(conn, works, ids, "work")
-    await _ensure_parent_merge_safe(conn, winner_id, set(loser_ids))
+    await ensure_acyclic_parents(conn, winner_id, without=set(loser_ids))
     snapshot = await _work_snapshot(conn, ids)
     losers = ids[1:]
     for loser in losers:
@@ -201,14 +203,17 @@ async def _require_rows(
         raise LookupError(f"unknown {label}")
 
 
-async def _ensure_parent_merge_safe(
-    conn: AsyncConnection, winner_id: uuid.UUID, loser_ids: set[uuid.UUID]
+async def ensure_acyclic_parents(
+    conn: AsyncConnection, work_id: uuid.UUID, *, without: Set[uuid.UUID] = frozenset()
 ) -> None:
-    """Reject a merge that would make the winner its own ancestor."""
-    current: uuid.UUID | None = winner_id
+    """Raise ``ValueError`` if a work is its own ancestor, or descends from one of ``without``.
+
+    Merging an ancestor in ``without`` into the work would close such a loop.
+    """
+    current: uuid.UUID | None = work_id
     visited: set[uuid.UUID] = set()
     while current is not None:
-        if current in loser_ids:
+        if current in without:
             raise ValueError("cannot merge a work into one of its own ancestors")
         if current in visited:
             raise ValueError("work parent hierarchy already contains a cycle")

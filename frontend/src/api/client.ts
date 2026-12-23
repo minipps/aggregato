@@ -361,6 +361,12 @@ export function deleteEntry(id: number): Promise<void> {
   return request<void>('DELETE', `/entries/${id}`)
 }
 
+/** Merges, splits, and resolution decisions, newest first, undone ones included. */
+export function mergeLog(): Pager<MergeLogEntry> {
+  return pager<MergeLogEntry>('/merge-log', {})
+}
+
+/** Separate the identities again, keeping what was ingested since. */
 export function undoMerge(id: number): Promise<{ undone: boolean }> {
   return request<{ undone: boolean }>('POST', `/merge-log/${id}/undo`)
 }

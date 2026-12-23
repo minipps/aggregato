@@ -607,13 +607,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MergeLogEntry" }
 
+  /merge-log:
+    get:
+      tags: [identity]
+      summary: History of merges, splits, and resolution decisions, newest first
+      description: Undone operations stay in the list, with `undone_at` set.
+      parameters:
+        - { name: subject, in: query, schema: { type: string, enum: [work, creator] } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Page of operations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/MergeLogEntry" } }
+
   /merge-log/{id}/undo:
     post:
       tags: [identity]
-      summary: Reverse a merge, split, or resolution decision 
+      summary: Reverse a merge, split, or resolution decision
+      description: >-
+        Separates the identities again and keeps everything ingested since. Refused with 409, and
+        the reason, when the operation was already undone or a later one has to be undone first.
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "200": { description: Operation reversed }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
   /ingest-failures:
@@ -1271,5 +1295,9 @@ components:
         operation: { type: string, enum: [merge, split] }
         winner_id: { type: string }
         loser_ids: { type: array, items: { type: string } }
+        winner_name: { type: string, nullable: true, description: "Name of `winner_id` before the operation, or its current name if the operation created it. Null once it is gone." }
+        other_names: { type: array, items: { type: string }, description: "Names of `loser_ids`; for a decision that moved nothing, of the candidates turned down." }
+        decision: { type: string, nullable: true, enum: [linked, created, split, ignored], description: The resolution decision behind this operation while it stands. }
         performed_at: { type: string, format: date-time }
-        undo_url: { type: string, description:  — every such operation is reversible }
+        undone_at: { type: string, format: date-time, nullable: true }
+        undo_url: { type: string, description: Where to POST to reverse this operation. }
