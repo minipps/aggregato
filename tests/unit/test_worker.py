@@ -103,7 +103,7 @@ async def test_postgres_worker_lock_refuses_overlap_and_releases_after_error() -
     ),
 )
 async def test_sqlite_worker_lock_rejects_memory_databases(database_url: str) -> None:
-    engine = create_engine(database_url)
+    engine = create_engine("sqlite+aiosqlite:///:memory:")
     try:
         with pytest.raises(RuntimeError, match="file-backed SQLite"):
             async with single_worker_lock(engine, database_url):

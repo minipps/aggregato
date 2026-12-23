@@ -5,9 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, Dialect, Numeric, Uuid
+from sqlalchemy import JSON, BigInteger, DateTime, Dialect, Numeric, Row, Select, Uuid
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.types import TypeDecorator, TypeEngine
+
+#: A row, or a query for rows, of any columns. ``Row[Any]`` would be one with a single column.
+type AnyRow = Row[*tuple[Any, ...]]
+type AnySelect = Select[*tuple[Any, ...]]
 
 #: UUID primary keys: native ``uuid`` on Postgres, ``CHAR(32)`` on SQLite.
 UUID_PK = Uuid(as_uuid=True)
