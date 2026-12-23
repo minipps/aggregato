@@ -198,7 +198,13 @@ export interface MergeLogEntry {
   operation: 'merge' | 'split'
   winner_id: string
   loser_ids: string[]
+  /** Null when the operation created an identity that is gone again. */
+  winner_name: string | null
+  other_names: string[]
+  /** The resolution decision behind the operation, while it stands. */
+  decision: 'linked' | 'created' | 'split' | 'ignored' | null
   performed_at: string
+  undone_at: string | null
   undo_url: string
 }
 

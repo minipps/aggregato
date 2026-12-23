@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/client', () => ({
   resolutionQueue: () => ({ next: vi.fn().mockResolvedValue({ items: [item], done: true }) }),
   decideResolution: (...args: unknown[]) => decide(...args),
+  mergeLog: () => ({ next: vi.fn().mockResolvedValue({ items: [operation], done: true }) }),
   undoMerge: vi.fn(),
   archiveSettings: mocks.archiveSettings,
   updateArchiveSettings: (...args: unknown[]) => mocks.updateArchiveSettings(...args),
@@ -56,6 +57,20 @@ import IngestFailures from '../IngestFailures.vue'
 import Resolution from '../Resolution.vue'
 import Settings from '../Settings.vue'
 import SyncHistory from '../SyncHistory.vue'
+
+const operation = {
+  id: 3,
+  subject: 'work',
+  operation: 'merge',
+  winner_id: 'a',
+  loser_ids: ['b'],
+  winner_name: 'Kept',
+  other_names: ['Copy'],
+  decision: null,
+  performed_at: '2026-01-01T00:00:00Z',
+  undone_at: null,
+  undo_url: '/api/v1/merge-log/3/undo',
+}
 
 const item = {
   id: 7,
@@ -113,7 +128,9 @@ describe('read-only access', () => {
     await settle()
 
     expect(wrapper.text()).toContain('Proposed')
+    expect(wrapper.text()).toContain('Merged “Copy” into “Kept”')
     expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Ignore')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Undo')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i' }))
     await settle()
     expect(decide).not.toHaveBeenCalled()

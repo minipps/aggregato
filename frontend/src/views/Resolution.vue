@@ -1,34 +1,64 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 
-import { decideResolution, resolutionQueue, undoMerge } from '@/api/client'
+import { decideResolution, resolutionQueue, toProblem, undoMerge } from '@/api/client'
 import { readonlyAccess } from '@/api/session'
-import type { ResolutionItem } from '@/api/types'
+import type { Problem, ResolutionItem } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
+import MergeHistory from '@/components/MergeHistory.vue'
 import { usePaged } from '@/api/useApi'
 
 const queue = usePaged(() => resolutionQueue())
 const active = ref(0)
 const notice = ref('')
 const undoId = ref<number | undefined>()
+const busy = ref(false)
+const failure = ref<Problem | undefined>()
+const history = useTemplateRef('history')
 const CANDIDATE_KEY = /^[1-9]$/
 
 function current(): ResolutionItem | undefined { return queue.items.value[active.value] }
-async function decide(decision: 'linked' | 'created' | 'ignored', targetId?: string): Promise<void> {
-  const item = current(); if (!item || readonlyAccess.value !== false) return
-  const log = await decideResolution(item.id, decision, targetId)
-  queue.items.value.splice(active.value, 1)
-  active.value = Math.min(active.value, Math.max(0, queue.items.value.length - 1))
-  undoId.value = log.id
-  notice.value = 'Decision saved.'
+
+/** Run one change at a time, so a key pressed twice cannot answer the next item by accident. */
+async function change(action: () => Promise<void>): Promise<void> {
+  if (busy.value || readonlyAccess.value !== false) return
+  busy.value = true
+  failure.value = undefined
+  try {
+    await action()
+  } catch (caught) {
+    failure.value = toProblem(caught)
+  } finally {
+    busy.value = false
+  }
 }
-async function undo(): Promise<void> {
-  if (readonlyAccess.value !== false || undoId.value === undefined) return
-  await undoMerge(undoId.value)
+function decide(decision: 'linked' | 'created' | 'ignored', targetId?: string): Promise<void> {
+  return change(async () => {
+    const item = current(); if (!item) return
+    const log = await decideResolution(item.id, decision, targetId)
+    queue.items.value = queue.items.value.filter((waiting) => waiting.id !== item.id)
+    active.value = Math.min(active.value, Math.max(0, queue.items.value.length - 1))
+    undoId.value = log.id
+    notice.value = 'Decision saved.'
+    void history.value?.reload()
+  })
+}
+function undo(): Promise<void> {
+  return change(async () => {
+    if (undoId.value === undefined) return
+    await undoMerge(undoId.value)
+    void history.value?.reload()
+    reopened()
+  })
+}
+/** Show the question again after an undo, from here or from the history. */
+function reopened(): void {
   undoId.value = undefined
-  notice.value = 'Decision undone. Reload the queue to review it again.'
+  notice.value = 'Decision undone.'
+  active.value = 0
+  void queue.restart()
 }
 function keys(event: KeyboardEvent): void {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
@@ -67,10 +97,12 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
         <p id="last-decision" class="metric-label">Last decision</p>
         <p role="status">{{ notice || 'None yet.' }}</p>
         <p v-if="readonlyAccess === false && undoId !== undefined" class="actions">
-          <button type="button" @click="undo">Undo</button>
+          <button type="button" :disabled="busy" @click="undo">Undo</button>
         </p>
       </section>
     </div>
+
+    <ErrorState v-if="failure" :problem="failure" />
 
     <LoadingState v-if="queue.loading.value" label="Loading resolution queue…" />
     <ErrorState v-else-if="queue.error.value" :problem="queue.error.value" retryable @retry="queue.loadMore()" />
@@ -88,14 +120,14 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
           <p class="muted">Proposed: {{ item.proposed }}</p>
           <ol class="candidates">
             <li v-for="(candidate, candidateIndex) in item.candidates" :key="candidate.id">
-              <button v-if="readonlyAccess === false" type="button" @click="decide('linked', candidate.id)">Link {{ candidateIndex + 1 }}</button>
+              <button v-if="readonlyAccess === false" type="button" :disabled="busy" @click="decide('linked', candidate.id)">Link {{ candidateIndex + 1 }}</button>
               {{ candidate.label ?? candidate.name ?? candidate.id }}
               <span class="muted">— {{ candidate.reason }}</span>
             </li>
           </ol>
           <p v-if="readonlyAccess === false" class="actions">
-            <button type="button" @click="decide('created')">Create separate {{ item.subject }}</button>
-            <button type="button" @click="decide('ignored')">Ignore</button>
+            <button type="button" :disabled="busy" @click="decide('created')">Create separate {{ item.subject }}</button>
+            <button type="button" :disabled="busy" @click="decide('ignored')">Ignore</button>
           </p>
         </li>
       </ol>
@@ -103,6 +135,8 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
         <button type="button" @click="queue.loadMore()">Load more</button>
       </p>
     </template>
+
+    <MergeHistory ref="history" @undone="reopened" />
   </section>
 </template>
 
