@@ -321,6 +321,22 @@ def _matches_scalar_type(value: object, kind: object) -> bool:
     )
 
 
+def withheld_settings(schema: object, settings: object) -> list[str]:
+    """Return the names, never the values, of configured settings that are not public.
+
+    This is what lets a form say that a credential is already saved, so that editing another field
+    does not require typing it again.
+    """
+    fields, _ = _setting_fields(schema)
+    if not isinstance(settings, dict):
+        return []
+    return sorted(
+        name
+        for name, field in fields.items()
+        if not field.public and settings.get(name) not in (None, "")
+    )
+
+
 def public_settings(schema: object, settings: object) -> dict[str, Any]:
     """Return valid configured values explicitly marked safe for display or backup."""
     fields, _ = _setting_fields(schema)

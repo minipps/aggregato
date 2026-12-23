@@ -239,4 +239,58 @@ describe('Providers provider checks', () => {
     finish()
     await settle()
   })
+
+  it('edits one setting without retyping the rest or losing a saved credential', async () => {
+    const configured = {
+      ...mocks.provider,
+      current_settings: { username: 'dawn', region: 'eu' },
+      saved_secret_settings: ['token'],
+    }
+    mocks.providers.mockResolvedValue([configured, mocks.secondProvider])
+    mocks.providerConfigSchema.mockResolvedValue({
+      required: ['username', 'token'],
+      properties: {
+        username: { type: 'string' },
+        token: { type: 'string', writeOnly: true },
+        region: { type: 'string', default: 'us' },
+      },
+    })
+    const wrapper = mount(Providers)
+    await settle()
+    await wrapper.findAll('button').find((button) => button.text() === 'Configure provider')!.trigger('click')
+    await settle()
+
+    const username = wrapper.get<HTMLInputElement>('#config-fixture-username')
+    expect(username.element.value).toBe('dawn')
+    await username.setValue('dusk')
+    await wrapper.get('#config-fixture-region').setValue('')
+    await wrapper.get('form.schema-form').trigger('submit')
+    await settle()
+
+    // The token is not mentioned, so the API keeps it; the emptied optional field is reset.
+    expect(mocks.updateProviderConfig).toHaveBeenCalledWith('fixture', { username: 'dusk', region: null })
+    wrapper.unmount()
+  })
+
+  it('never uploads a file chosen for one provider to another', async () => {
+    mocks.providers.mockResolvedValue([
+      { ...mocks.provider, enabled: true },
+      { ...mocks.secondProvider, enabled: true },
+    ])
+    const wrapper = mount(Providers)
+    await settle()
+    const file = new File(['a'], 'export.csv')
+    const input = wrapper.get('#import-fixture')
+    Object.defineProperty(input.element, 'files', { value: [file] })
+    await input.trigger('change')
+
+    const upload = wrapper.findAll('button').filter((button) => button.text() === 'Upload and import')
+    expect(upload.map((button) => button.attributes('disabled') === undefined)).toEqual([true, false])
+    await upload[0]!.trigger('click')
+    await settle()
+
+    expect(mocks.importProviderFile).toHaveBeenCalledExactlyOnceWith('fixture', file)
+    expect(wrapper.get('#import-fixture').element).not.toBe(input.element)
+    wrapper.unmount()
+  })
 })

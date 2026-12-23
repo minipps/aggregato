@@ -8,7 +8,7 @@
 
 import { ref, shallowRef } from 'vue'
 
-import { session } from './client'
+import { logout, session, toProblem } from './client'
 import type { Session } from './types'
 
 /** Unknown until the server confirms this browser's credential. */
@@ -29,4 +29,19 @@ export async function loadSession(): Promise<void> {
     sessionInfo.value = undefined
     readonlyAccess.value = undefined
   }
+}
+
+/**
+ * End this browser's session, then find out what it may still do: public read-only access may remain.
+ *
+ * Throws when the server cannot be reached, because the session then still works.
+ */
+export async function signOut(): Promise<void> {
+  try {
+    await logout()
+  } catch (caught) {
+    // Already ended elsewhere, which is what was asked for.
+    if (toProblem(caught).status !== 401) throw caught
+  }
+  await loadSession()
 }
