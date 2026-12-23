@@ -134,16 +134,16 @@ async def test_active_item_is_durable_and_equal_refresh_keeps_changed_at(
         ).one()
         image = (await conn.execute(select(image_cache.c.source_url))).scalar_one()
     assert first.now_playing_item["work"]["title"] == "Track"
-    assert _aware(first.now_playing_changed_at) == NOW
-    assert _aware(first.now_playing_checked_at) == NOW
-    assert _aware(first.now_playing_next_poll_at) == NOW + NOW_PLAYING_INTERVAL
+    assert first.now_playing_changed_at == NOW
+    assert first.now_playing_checked_at == NOW
+    assert first.now_playing_next_poll_at == NOW + NOW_PLAYING_INTERVAL
     assert image == "https://images.example/cover.jpg"
 
     clock.advance(timedelta(seconds=15))
     await monitor.poll_once()
     async with transaction(engine) as conn:
         second = (await conn.execute(select(provider_state.c.now_playing_changed_at))).scalar_one()
-    assert _aware(second) == NOW
+    assert second == NOW
 
 
 async def test_transient_ladder_and_permanent_failure_suspend_until_reactivation(
@@ -179,7 +179,7 @@ async def test_transient_ladder_and_permanent_failure_suspend_until_reactivation
             )
         ).one()
     assert first.now_playing_failures == 1
-    assert _aware(first.now_playing_next_poll_at) == NOW + timedelta(minutes=1)
+    assert first.now_playing_next_poll_at == NOW + timedelta(minutes=1)
 
     clock.advance(timedelta(minutes=1))
     await monitor.poll_once()
@@ -232,7 +232,3 @@ def _success(item: NowPlayingItem | None) -> RunOutcome:
         now_playing=item,
         now_playing_result_received=True,
     )
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    return value if value is None or value.tzinfo is not None else value.replace(tzinfo=UTC)

@@ -752,7 +752,15 @@ paths:
         placeholder is returned; the API never redirects to the third-party host .
         Unauthenticated, so a page can embed the URL in an img tag — the hash is a sha256 of the
         source URL and cannot be enumerated.
-      parameters: [{ name: hash, in: path, required: true, schema: { type: string } }]
+        An image that could not be fetched is tried again after five minutes, and later at most
+        once a day.
+      parameters:
+        - { name: hash, in: path, required: true, schema: { type: string } }
+        - name: size
+          in: query
+          description: A copy that fits in 400 by 600 pixels, as WebP. An image that cannot be
+            shrunk is returned as it is.
+          schema: { type: string, enum: [thumbnail] }
       responses:
         "200":
           description: Image bytes
@@ -1151,7 +1159,7 @@ components:
         finished_at: { type: string, format: date-time, nullable: true }
         updated_at: { type: string, format: date-time }
         items_seen: { type: integer }
-        items_written: { type: integer }
+        items_written: { type: integer, description: "Records that were new or had changed. In a successful run, the rest of items_seen that did not fail was already archived." }
         items_failed: { type: integer }
         progress_total: { type: integer, nullable: true, description: Null when the provider cannot announce a total }
         progress_percent: { type: integer, nullable: true, minimum: 0, maximum: 100 }

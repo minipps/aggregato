@@ -6,6 +6,7 @@
  * Logged dates use `LoggedAt` for consistent precision handling. With `deletable`, each live row
  * offers a Delete button that emits the entry; the parent owns confirmation and the request.
  */
+import { thumbnail } from '@/api/images'
 import type { Entry, SubjectRef } from '@/api/types'
 import LoggedAt from '@/components/LoggedAt.vue'
 
@@ -37,7 +38,7 @@ function subject(ref: SubjectRef | null | undefined): string {
       <img
         v-if="props.showWork && entry.work?.image"
         class="entry__art"
-        :src="entry.work.image"
+        :src="thumbnail(entry.work.image)"
         alt=""
         width="40"
         height="60"

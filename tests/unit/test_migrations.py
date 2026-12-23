@@ -1029,3 +1029,28 @@ def test_0024_reopens_only_questions_the_operator_did_not_decide(tmp_path: Path)
         linked: ("2026-01-02", "linked"),
         still_open: (None, None),
     }
+
+
+def test_0026_keeps_every_item_and_has_each_written_once_more(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0025")
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO works (id, media_type, title, sort_title, metadata, created_at,"
+            " updated_at) VALUES (?, 'film', 'Film', 'film', '{}', '2026-01-01', '2026-01-01')",
+            ("a" * 32,),
+        )
+        conn.execute(
+            "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+            " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (1, 'fixture',"
+            " 'one', ?, 'Film', '{\"id\": 1}', 1, '2026-01-01', '2026-01-02')",
+            ("a" * 32,),
+        )
+        before = conn.execute("SELECT * FROM provider_items").fetchall()
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT * FROM provider_items").fetchall() == [(*before[0], None)]

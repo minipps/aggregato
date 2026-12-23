@@ -15,7 +15,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import batched
 from typing import Any, Final
 
@@ -43,6 +43,7 @@ from aggregato.ingest.identity import follow_merges, merge_successors
 from aggregato.ingest.merge import ensure_acyclic_parents
 from aggregato.ingest.resolve_queue import close_settled_questions
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.unchanged import write_again
 from aggregato.ingest.writer import OPTIONAL_WORK_FIELDS
 
 #: Bound parameters per statement, comfortably under SQLite's historical limit of 999.
@@ -237,6 +238,7 @@ async def _undo_work_merge(conn: AsyncConnection, merge: _Merge, *, now: datetim
     await _blank_borrowed_fields(conn, merge, before, now=now)
     for work_id in (merge.winner, *merge.losers):
         await rebuild_work_document(conn, work_id)
+    await write_again(conn, provider_items.c.work_id.in_([merge.winner, *merge.losers]))
 
 
 def _canonical_item(merge: _Merge, work: Mapping[str, Any]) -> int | None:
@@ -364,6 +366,10 @@ async def _undo_creator_merge(conn: AsyncConnection, merge: _Merge) -> None:
                 )
                 .values(manual_from_creator_id=loser)
             )
+    credited = select(work_credits.c.work_id).where(
+        work_credits.c.creator_id.in_([merge.winner, *merge.losers])
+    )
+    await write_again(conn, provider_items.c.work_id.in_(credited))
 
 
 async def _undo_split(conn: AsyncConnection, log: Row[Any]) -> None:
@@ -376,9 +382,11 @@ async def _undo_split(conn: AsyncConnection, log: Row[Any]) -> None:
     origin = uuid.UUID(str(log.loser_ids[0]))
     before = {credit["id"]: credit for credit in log.snapshot["work_credits"]}
     successors = await merge_successors(conn, ResolutionSubject.CREATOR)
-    credits = await conn.execute(
-        select(work_credits).where(work_credits.c.creator_id == log.winner_id)
+    split_off = work_credits.c.creator_id == log.winner_id
+    await write_again(
+        conn, provider_items.c.work_id.in_(select(work_credits.c.work_id).where(split_off))
     )
+    credits = await conn.execute(select(work_credits).where(split_off))
     for credit in credits.all():
         earlier = before.get(credit.id, {})
         # Set when the credit had already been split off once before this split.
@@ -573,5 +581,7 @@ def _decoded(table: Table, row: Mapping[str, Any]) -> dict[str, Any]:
             value = uuid.UUID(value)
         elif isinstance(value, str) and kind is datetime:
             value = datetime.fromisoformat(value)
+            # Snapshots taken on SQLite used to leave the offset out. They were UTC all the same.
+            value = value.replace(tzinfo=UTC) if value.tzinfo is None else value
         values[column.name] = value
     return values

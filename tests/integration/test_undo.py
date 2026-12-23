@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -202,6 +203,26 @@ async def test_what_was_logged_since_goes_to_the_work_it_is_named_like(
     assert await _titles(conn, entries, entries.c.native_id) == expected
     liked = await _titles(conn, opinions, opinions.c.provider_item_id)
     assert {title: len(held) for title, held in liked.items()} == {"Dune": 2, "Dune: Part One": 3}
+
+
+async def test_a_merge_logged_before_times_kept_their_offset_can_be_undone(
+    conn: AsyncConnection,
+) -> None:
+    await _sync(conn, "One")
+    await _sync(conn, "Two", at=LATER)
+    merge = await _merge_works(conn, "One", "Two")
+    snapshot = (await conn.execute(select(merge_log.c.snapshot))).scalar_one()
+    text = json.dumps(snapshot)
+    assert "+00:00" in text
+    await conn.execute(update(merge_log).values(snapshot=json.loads(text.replace("+00:00", ""))))
+
+    await undo_operation(conn, merge, now=LATER)
+
+    created = select(works.c.title, works.c.created_at)
+    assert {row.title: row.created_at for row in await conn.execute(created)} == {
+        "One": NOW,
+        "Two": LATER,
+    }
 
 
 async def test_a_deletion_made_since_is_kept(conn: AsyncConnection) -> None:

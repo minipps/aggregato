@@ -7,7 +7,7 @@ enabled.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter
@@ -67,21 +67,10 @@ async def health(request: Request) -> Health:
         ProviderHealth(
             id=row.id,
             status=ProviderStatus(row.status),
-            last_success_at=_aware(row.last_success_at),
+            last_success_at=row.last_success_at,
             consecutive_failures=row.consecutive_failures or 0,
         )
         for row in rows
     ]
     degraded = any(item.status is ProviderStatus.DEGRADED for item in items)
     return Health(status="degraded" if degraded else "ok", providers=items)
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    """Stamp UTC on a timestamp SQLite handed back naive.
-
-    Every stored timestamp is UTC (db/types.py), but SQLite has no timestamp type and drops the
-    offset, and the contract says timestamps carry one. This is that boundary.
-    """
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)

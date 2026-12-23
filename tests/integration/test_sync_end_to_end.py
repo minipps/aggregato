@@ -246,7 +246,7 @@ async def test_worker_startup_recovers_an_interrupted_sync(engine: AsyncEngine) 
     assert "will be retried" in run["error_message"]
     assert provider["status"] == str(ProviderStatus.IDLE)
     restart_at = NOW + timedelta(minutes=1)
-    assert state["next_run_at"] == restart_at.replace(tzinfo=None)
+    assert state["next_run_at"] == restart_at
     due = await due_providers(engine, now=restart_at)
     assert [provider.provider_id for provider in due] == ["fixture"]
 
@@ -437,7 +437,7 @@ async def test_import_with_null_lease_expiry_is_reclaimed(
             )
         ).one()
     assert row.lease_owner == job.owner
-    assert row.lease_expires_at == (NOW + timedelta(minutes=15)).replace(tzinfo=None)
+    assert row.lease_expires_at == NOW + timedelta(minutes=15)
     assert row.attempts == 2
 
     stale = ImportLease(
@@ -514,7 +514,7 @@ async def test_host_failure_after_run_creation_is_finalized(
     assert provider.status == str(ProviderStatus.IDLE)
     assert state.retry_step == 1
     assert state.consecutive_failures == 1
-    assert state.next_run_at == (NOW + timedelta(minutes=1)).replace(tzinfo=None)
+    assert state.next_run_at == NOW + timedelta(minutes=1)
 
 
 async def test_replay_with_null_lease_expiry_is_reclaimed(engine: AsyncEngine) -> None:
@@ -568,7 +568,7 @@ async def test_replay_with_null_lease_expiry_is_reclaimed(engine: AsyncEngine) -
             await conn.execute(select(replay_jobs.c.lease_owner, replay_jobs.c.lease_expires_at))
         ).one()
     assert row.lease_owner == job.owner
-    assert row.lease_expires_at == (NOW + timedelta(minutes=15)).replace(tzinfo=None)
+    assert row.lease_expires_at == NOW + timedelta(minutes=15)
 
 
 async def test_schema_bump_replays_retained_payloads_before_the_next_sync(
@@ -709,7 +709,7 @@ async def test_a_successful_run_reschedules_at_the_normal_interval(engine: Async
     assert state.retry_step == 0
     assert state.consecutive_failures == 0
     assert state.last_success_at is not None
-    assert state.next_run_at.replace(tzinfo=UTC) == NOW + timedelta(hours=1)
+    assert state.next_run_at == NOW + timedelta(hours=1)
 
 
 # --- Resync writes nothing new  ------------------------------------------------

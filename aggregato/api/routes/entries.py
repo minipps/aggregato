@@ -16,7 +16,7 @@ platform record (``provider_item_id``). See :func:`~aggregato.api.queries.opinio
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Query, Response
@@ -29,7 +29,6 @@ from aggregato.api.pagination import SortKey, SortOrder, clamp_limit
 from aggregato.api.queries import (
     WorkAggregate,
     aggregate_filters,
-    aware,
     credit_filter,
     fetch_page,
     media_type_values,
@@ -192,9 +191,7 @@ def _utc(value: datetime) -> datetime:
     Rejecting it would be defensible, but every stored timestamp is UTC and assuming so is what the
     operator meant; the alternative is a 422 for ``from=2026-01-01``.
     """
-    coerced = aware(value)
-    assert coerced is not None
-    return coerced
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 @router.delete("/entries/{id}", status_code=204)

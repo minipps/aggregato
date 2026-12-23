@@ -470,7 +470,7 @@ async def test_valid_config_change_requeues_only_a_suspended_enabled_provider(
                 )
             )
         ).scalar_one()
-    assert next_run.replace(tzinfo=UTC) == scheduled
+    assert next_run == scheduled
 
     async with transaction(engine) as conn:  # type: ignore[arg-type]
         await conn.execute(
@@ -494,7 +494,7 @@ async def test_valid_config_change_requeues_only_a_suspended_enabled_provider(
                 )
             )
         ).scalar_one()
-    assert next_run.replace(tzinfo=UTC) == now
+    assert next_run == now
 
 
 async def test_enabling_twice_is_harmless(client: httpx2.AsyncClient) -> None:
@@ -748,7 +748,7 @@ async def test_check_queues_a_disabled_provider_without_rescheduling_it(
         ).one()
     assert provider.enabled is False
     assert provider.status == str(ProviderStatus.DISABLED)
-    assert state.next_run_at.replace(tzinfo=UTC) == preserved_schedule
+    assert state.next_run_at == preserved_schedule
     assert state.cursor == {"next_page": 7}
     assert state.requested_mode == str(FetchMode.CHECK)
     assert str(state.requested_lineage_id) == lineage_id
@@ -817,7 +817,7 @@ async def test_check_runs_in_isolation_and_is_not_sync_history(
     assert run.status == str(RunStatus.SUCCESS)
     assert run.items_written == 0
     assert run.items_failed == 0
-    assert state.next_run_at.replace(tzinfo=UTC) == preserved_schedule
+    assert state.next_run_at == preserved_schedule
     assert state.cursor == {"next_page": 7}
     assert state.requested_mode is None
     assert provider.enabled is False

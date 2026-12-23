@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
@@ -969,8 +969,8 @@ def _view(
         capabilities=[Capability(c) for c in sorted(info.capabilities)],
         media_types=[MediaType(m) for m in sorted(info.media_types)],
         poll_interval_seconds=int(row.effective_interval_seconds or interval),
-        next_run_at=_aware(row.next_run_at),
-        last_success_at=_aware(row.last_success_at),
+        next_run_at=row.next_run_at,
+        last_success_at=row.last_success_at,
         consecutive_failures=int(row.consecutive_failures or 0),
         last_error=(
             LastError(
@@ -1010,8 +1010,8 @@ def _last_check(
     return LastCheck(
         status=status,
         lineage_id=check_row.lineage_id,
-        requested_at=_aware(check_row.started_at),
-        completed_at=_aware(check_row.finished_at),
+        requested_at=check_row.started_at,
+        completed_at=check_row.finished_at,
         detail=None if readonly else check_row.error_message,
         error_class=ErrorClass(check_row.error_class) if check_row.error_class else None,
     )
@@ -1028,13 +1028,6 @@ def _public_settings(schema: dict[str, Any], settings: dict[str, Any]) -> dict[s
             detail=str(exc),
             type=error_type("provider-schema-unsupported"),
         ) from exc
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    """SQLite hands back naive datetimes; stored timestamps are UTC."""
-    if value is None:
-        return None
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def _now_playing_state_values(

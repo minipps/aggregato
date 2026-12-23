@@ -22,4 +22,24 @@ describe('sync history', () => {
     await flushPromises()
     expect(providerRuns).toHaveBeenCalledWith('fixture')
   })
+
+  it('says how many records had not changed, once a run has dealt with all of them', async () => {
+    const run = { provider_id: 'fixture', items_seen: 50, items_written: 3, items_failed: 1, mode: 'full', attempt: 1, started_at: '2026-09-01T12:00:00Z' }
+    providerRuns.mockReturnValue({
+      next: vi.fn().mockResolvedValue({
+        items: [
+          { ...run, id: 2, lineage_id: 'b', status: 'success' },
+          { ...run, id: 1, lineage_id: 'a', status: 'partial' },
+        ],
+        done: true,
+      }),
+    })
+    const wrapper = mount(SyncHistory)
+    await flushPromises()
+    await wrapper.find('select').setValue('fixture')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('50 seen, 3 written, 46 unchanged, 1 failed')
+    expect(wrapper.text()).toContain('50 seen, 3 written, 1 failed')
+  })
 })

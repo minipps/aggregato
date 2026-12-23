@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { providerRuns, providers, syncRunDiagnostics } from '@/api/client'
 import { readonlyAccess } from '@/api/session'
 import { useSyncStream } from '@/api/syncStream'
+import type { SyncRun } from '@/api/types'
 import { usePaged, useRequest } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -51,6 +52,17 @@ async function showDiagnostics(run: (typeof visibleRuns.value)[number]): Promise
 }
 
 async function select(): Promise<void> { await history.restart() }
+
+/** What became of a run's records. Only a successful run has dealt with every one it saw. */
+function recordSummary(run: SyncRun): string {
+  const unchanged = run.items_seen - run.items_written - run.items_failed
+  return [
+    `${run.items_seen} seen`,
+    `${run.items_written} written`,
+    ...(run.status === 'success' && unchanged > 0 ? [`${unchanged} unchanged`] : []),
+    `${run.items_failed} failed`,
+  ].join(', ')
+}
 
 /** Run outcomes share the badge tones used for provider status. */
 const RUN_TONE: Record<string, string> = {
@@ -126,7 +138,7 @@ const RUN_TONE: Record<string, string> = {
               </button>
               <template v-else><span :class="['badge', 'badge--dot', RUN_TONE[run.status]]">{{ run.status }}</span> attempt {{ run.attempt }}</template> ·
               <LoggedAt :at="run.started_at" precision="exact" /> ·
-              {{ run.items_seen }} seen · {{ run.items_written }} written, {{ run.items_failed }} failed ·
+              {{ recordSummary(run) }} ·
               {{ run.checkpoint_count }} checkpoints
               <span v-if="run.phase !== 'finished' && run.phase !== 'failed'"> · {{ run.phase }}</span>
               <p v-if="run.error_message" class="muted">{{ run.error_class }}: {{ run.error_message }}</p>

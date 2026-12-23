@@ -23,7 +23,7 @@ from typing import Any, Final
 from pydantic import BaseModel, Field
 from sqlalchemy import Row
 
-from aggregato.api.queries import WorkAggregate, aware
+from aggregato.api.queries import WorkAggregate
 from aggregato.domain.enums import (
     Confidence,
     CreatorKind,
@@ -204,13 +204,12 @@ def entry_from_row(row: Row[Any], work: Work | None = None) -> Entry:
         work=work,
         provider_id=row.provider_id,
         kind=EntryKind(row.kind),
-        # aware(): SQLite drops the offset, and the contract's timestamps carry one.
-        logged_at=_required(aware(row.logged_at)),
+        logged_at=row.logged_at,
         logged_precision=LoggedPrecision(row.logged_precision),
         subject_ref=row.subject_ref,
         progress=_progress(row.progress_value, row.progress_unit),
-        ingested_at=_required(aware(row.ingested_at)),
-        deleted_at=aware(row.deleted_at),
+        ingested_at=row.ingested_at,
+        deleted_at=row.deleted_at,
     )
 
 
@@ -230,7 +229,7 @@ def opinion_from_row(row: Row[Any]) -> Opinion:
         review_text=row.review_text,
         review_format=ReviewFormat(row.review_format) if row.review_format else None,
         contains_spoilers=row.contains_spoilers,
-        authored_at=aware(row.authored_at),
+        authored_at=row.authored_at,
     )
 
 
@@ -280,9 +279,3 @@ def _number(value: Decimal | None) -> float | None:
     JSON has no decimal type, so conversion happens here, at the wire, and nowhere earlier.
     """
     return None if value is None else float(value)
-
-
-def _required(value: datetime | None) -> datetime:
-    """Assert a NOT NULL timestamp column really was not null, for the type checker."""
-    assert value is not None
-    return value

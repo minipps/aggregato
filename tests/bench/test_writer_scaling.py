@@ -1,4 +1,4 @@
-"""The cost of writing one record must not depend on how much is already archived."""
+"""The cost of a sync must not grow with the archive, nor with what has not changed."""
 
 from __future__ import annotations
 
@@ -164,3 +164,23 @@ async def test_writing_costs_the_same_in_a_large_archive(tmp_path: Path) -> None
     small = await _milliseconds_per_record(tmp_path / "small.db", 1_000)
     large = await _milliseconds_per_record(tmp_path / "large.db", 50_000)
     assert large <= small * 1.5, f"{small:.2f} ms at 1,000 works, {large:.2f} ms at 50,000"
+
+
+async def test_an_unchanged_record_costs_a_fraction_of_a_new_one(tmp_path: Path) -> None:
+    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'resync.db'}")
+    context = WriteContext(provider_id="benchmark", schema_version=1, now=NOW, sync_run_id=0)
+    costs = []
+    try:
+        async with transaction(engine) as conn:
+            await conn.run_sync(metadata.create_all)
+            await conn.run_sync(sync_create_search_index)
+        for _ in range(2):
+            started = time.perf_counter()
+            async with transaction(engine) as conn:
+                counts = await write_batches(conn, context, _records(0))
+            costs.append(time.perf_counter() - started)
+        assert counts.unchanged == RECORDS
+    finally:
+        await engine.dispose()
+    first, again = costs
+    assert again * 5 <= first, f"{first * 1_000:.0f} ms to write, {again * 1_000:.0f} ms again"

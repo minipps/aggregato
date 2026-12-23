@@ -93,10 +93,11 @@ async def test_an_interrupted_run_keeps_its_finished_batches(engine: AsyncEngine
 
     assert totals == [(2, 0), (4, 0)]
     assert await _works(engine) == 4
-    # The next run reads the same records again, because the cursor never advanced.
+    # The next run reads the same records again, because the cursor never advanced. It only has to
+    # write those that are missing.
     assert await dispatch._ingest(
         engine, PROVIDER, _outcome("Film", 7), provider_id="fixture", run_id=2, now=NOW
-    ) == (7, 0)
+    ) == (3, 0)
     assert await _works(engine) == 7
 
 

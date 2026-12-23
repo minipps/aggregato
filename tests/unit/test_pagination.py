@@ -18,7 +18,6 @@ import pytest
 from sqlalchemy import (
     Column,
     Connection,
-    DateTime,
     Integer,
     MetaData,
     String,
@@ -42,6 +41,7 @@ from aggregato.api.pagination import (
     encode_cursor,
     keyset_where,
 )
+from aggregato.db.types import TIMESTAMP
 
 TIE = datetime(2024, 3, 1, 12, 0, 0, tzinfo=UTC)
 
@@ -50,7 +50,7 @@ entries = Table(
     "entries",
     _metadata,
     Column("id", String, primary_key=True),
-    Column("logged_at", DateTime),
+    Column("logged_at", TIMESTAMP),
     Column("score", Integer),
 )
 
@@ -246,7 +246,7 @@ def test_where_clause_for_a_null_cursor_advances_by_id_only(order: SortOrder, op
 
 
 def test_non_nullable_sort_column_omits_impossible_null_fallback() -> None:
-    sort_col = Column("logged_at", DateTime, nullable=False)
+    sort_col = Column("logged_at", TIMESTAMP, nullable=False)
     clause = keyset_where(sort_col, entries.c.id, "desc", Cursor("logged_at", TIE, "e-1"))
     sql = str(clause.compile(dialect=sqlite.dialect(), compile_kwargs={"literal_binds": True}))
 
@@ -288,9 +288,5 @@ def _to_page(conn: Connection, statement: object, limit: int) -> Page[str]:
     next_cursor = None
     if len(rows) > limit and window:
         last_id, last_value = window[-1]
-        # SQLite hands datetimes back naive; the codec requires an aware UTC value, and the route
-        # would be reading an aware column anyway.
-        if isinstance(last_value, datetime) and last_value.tzinfo is None:
-            last_value = last_value.replace(tzinfo=UTC)
         next_cursor = encode_cursor(Cursor("logged_at", last_value, last_id))
     return Page(items=[row_id for row_id, _ in window], next_cursor=next_cursor)

@@ -145,6 +145,8 @@ provider_items = Table(
     Column("schema_version", Integer, nullable=False),
     Column("first_seen_at", TIMESTAMP, nullable=False),
     Column("last_seen_at", TIMESTAMP, nullable=False),
+    # The record these facts were written from. NULL: write them again, even if it did not change.
+    Column("written_hash", String(64)),
     # The idempotency key. A resync writes nothing new because of this one constraint.
     UniqueConstraint("provider_id", "native_id", name="uq_provider_items_provider_id_native_id"),
     # Selects retained payloads that need normalization replay.

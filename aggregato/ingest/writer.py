@@ -50,6 +50,7 @@ from aggregato.ingest.resolve_queue import (
 )
 from aggregato.ingest.resolve_work import WorkResolution, resolve_work
 from aggregato.ingest.titles import normalize_title
+from aggregato.ingest.unchanged import mark_seen, record_hash, write_again, written_hashes
 
 
 @dataclass
@@ -58,6 +59,9 @@ class WriteCounts:
 
     seen: int = 0
     written: int = 0
+    """Records that were new or had changed."""
+    unchanged: int = 0
+    """Records the archive already held exactly as reported, and which were only marked as seen."""
     failed: int = 0
     entries_written: int = 0
     entries_retracted: int = 0
@@ -111,6 +115,12 @@ async def infer_deletes(
         .where(opinions.c.provider_item_id.in_(stale_items), opinions.c.deleted_at.is_(None))
         .values(deleted_at=seen_since)
     )
+    # Should the source report one of them again, unchanged, its facts have to come back.
+    await write_again(
+        conn,
+        provider_items.c.provider_id == provider_id,
+        provider_items.c.last_seen_at < seen_since,
+    )
     return result.rowcount
 
 
@@ -157,6 +167,8 @@ async def write_batches(
 ) -> WriteCounts:
     """Write every batch, capturing the ones that fail without stopping.
 
+    A record that says exactly what its item was last written from is only marked as seen.
+
     Args:
         conn: Connection inside the caller's transaction. Accepted records remain pending for the
             caller to commit; a rejected record is rolled back to its savepoint and gets a failure
@@ -164,14 +176,26 @@ async def write_batches(
         ctx: Provider, run, and clock context.
         records: Pairs of the raw record and what ``normalize`` made of it. The raw record is needed
             because ``provider_items.raw_payload`` stores it as the replay source.
+        replace_existing: Retire each item's old facts first, and write it even when unchanged.
 
     Returns:
         Counts for the run row.
     """
     counts = WriteCounts()
     creator_memo: CreatorResolutionMemo = {}
+    stored = (
+        {}
+        if replace_existing
+        else await written_hashes(conn, ctx.provider_id, {raw.native_id for raw, _ in records})
+    )
+    unchanged: list[str] = []
     for raw, batch in records:
         counts.seen += 1
+        content_hash = record_hash(ctx.schema_version, raw, batch)
+        if stored.get(raw.native_id) == content_hash:
+            counts.unchanged += 1
+            unchanged.append(raw.native_id)
+            continue
         # Resolution creates rows as it goes and caches the result for the rest of the batch. Keep
         # both effects record-local until the savepoint commits: a later rating/index failure must
         # not leave either a rolled-back creator id in the memo or a partial relational graph.
@@ -185,13 +209,14 @@ async def write_batches(
         failure_stage = IngestStage.VALIDATE
         failure_error: BaseException | None = None
         try:
-            await _write_one(
+            outdated = await _write_one(
                 conn,
                 ctx,
                 raw,
                 batch,
                 counts,
                 ChainMap(record_memo, creator_memo),
+                content_hash=content_hash,
                 replace_existing=replace_existing,
             )
         except (ValidationRejection, ValueError) as exc:
@@ -207,6 +232,9 @@ async def write_batches(
             await savepoint.commit()
             creator_memo.update(record_memo)
             counts.written += 1
+            stored[raw.native_id] = content_hash
+            for native_id in outdated:
+                stored.pop(native_id, None)
             continue
 
         # One poisoned record must never cost the operator the rest of the run. The savepoint is
@@ -229,6 +257,7 @@ async def write_batches(
             native_id=raw.native_id,
         )
         counts.failure_ids.append(failure_id)
+    await mark_seen(conn, ctx.provider_id, unchanged, now=ctx.now)
     return counts
 
 
@@ -240,9 +269,14 @@ async def _write_one(
     counts: WriteCounts,
     creator_memo: CreatorResolutionMemo,
     *,
+    content_hash: str,
     replace_existing: bool = False,
-) -> None:
-    """Write one normalized batch. Raises rather than half-writing."""
+) -> list[str]:
+    """Write one normalized batch. Raises rather than half-writing.
+
+    Returns the native ids of other items this one took an event from: what is stored for those no
+    longer is what their record says.
+    """
     batch = _canonicalize_batch_identifiers(batch)
     _validate(ctx, batch)
     retired_work_ids = (
@@ -268,7 +302,7 @@ async def _write_one(
         else await resolve_work(conn, batch, now=ctx.now)
     )
     work_id = resolution.work_id
-    item_id = await _upsert_provider_item(conn, ctx, raw, batch, work_id)
+    item_id = await _upsert_provider_item(conn, ctx, raw, batch, work_id, content_hash)
     if resolution.created:
         await conn.execute(
             update(works).where(works.c.id == work_id).values(canonical_item_id=item_id)
@@ -331,6 +365,21 @@ async def _write_one(
             )
         )
 
+    event_ids = [entry.native_id for entry in batch.entries if entry.native_id is not None]
+    outdated = (
+        await write_again(
+            conn,
+            provider_items.c.id.in_(
+                select(entries.c.provider_item_id).where(
+                    entries.c.provider_id == ctx.provider_id,
+                    entries.c.native_id.in_(event_ids),
+                    entries.c.provider_item_id != item_id,
+                )
+            ),
+        )
+        if event_ids
+        else []
+    )
     for entry in batch.entries:
         if await _upsert_entry(conn, ctx, work_id, item_id, entry):
             counts.entries_written += 1
@@ -353,6 +402,7 @@ async def _write_one(
                 f"{item_id}:{position}",
                 opinion.review_text,
             )
+    return outdated
 
 
 #: The canonical fields an item may leave unstated, and which another item may then fill.
@@ -511,6 +561,7 @@ async def _upsert_provider_item(
     raw: RawRecord,
     batch: NormalizedBatch,
     work_id: uuid.UUID,
+    content_hash: str,
 ) -> int:
     """Insert or refresh the provider item. ``(provider_id, native_id)`` is the idempotency key."""
     await conn.execute(
@@ -527,6 +578,7 @@ async def _upsert_provider_item(
                     "schema_version": ctx.schema_version,
                     "first_seen_at": ctx.now,
                     "last_seen_at": ctx.now,
+                    "written_hash": content_hash,
                 }
             ],
             constraint="uq_provider_items_provider_id_native_id",
@@ -538,6 +590,7 @@ async def _upsert_provider_item(
                 "raw_payload",
                 "schema_version",
                 "last_seen_at",
+                "written_hash",
             ],
         )
     )

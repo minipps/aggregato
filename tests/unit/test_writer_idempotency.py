@@ -235,8 +235,8 @@ async def test_first_seen_at_survives_a_resync(conn: AsyncConnection) -> None:
     row = (
         await conn.execute(select(provider_items.c.first_seen_at, provider_items.c.last_seen_at))
     ).one()
-    assert row.first_seen_at.replace(tzinfo=UTC) == NOW
-    assert row.last_seen_at.replace(tzinfo=UTC) == NOW + timedelta(days=30)
+    assert row.first_seen_at == NOW
+    assert row.last_seen_at == NOW + timedelta(days=30)
 
 
 async def test_a_changed_rating_updates_rather_than_duplicating(conn: AsyncConnection) -> None:
@@ -644,7 +644,7 @@ async def test_an_unchanged_resync_does_not_touch_the_work(conn: AsyncConnection
     await write_batches(conn, ctx(NOW + timedelta(days=1)), [record])
 
     stamp = (await conn.execute(select(works.c.updated_at))).scalar_one()
-    assert stamp == NOW.replace(tzinfo=None)
+    assert stamp == NOW
 
 
 async def test_an_operator_merge_keeps_its_title_when_the_same_provider_resyncs(
@@ -858,7 +858,7 @@ async def test_a_newer_status_replaces_the_recorded_entry(conn: AsyncConnection)
     row = (await conn.execute(select(entries.c.kind, entries.c.logged_at))).one()
     assert await _count(conn, entries) == 1
     assert row.kind == EntryKind.REWATCH
-    assert row.logged_at.replace(tzinfo=UTC) == LOGGED + timedelta(days=3)
+    assert row.logged_at == LOGGED + timedelta(days=3)
 
 
 async def test_retraction_leaves_another_providers_entry_alone(conn: AsyncConnection) -> None:
