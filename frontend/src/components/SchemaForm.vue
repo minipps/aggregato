@@ -8,9 +8,15 @@ const props = withDefaults(defineProps<{
   schema: JsonSchema
   modelValue?: Record<string, string | number | boolean | null>
   disabled?: boolean
+  /** Settings that already have a value the API will not show. A blank one is left out of the model. */
+  saved?: string[]
+  /** Distinguishes the control ids of two forms on one page. */
+  idPrefix?: string
 }>(), {
   modelValue: () => ({}),
   disabled: false,
+  saved: () => [],
+  idPrefix: 'config',
 })
 
 const emit = defineEmits<{
@@ -22,7 +28,9 @@ const values = ref<Record<string, string | number | boolean | null>>({})
 const properties = computed(() => Object.entries(props.schema.properties ?? {}))
 
 function resetValues(): void {
-  values.value = Object.fromEntries(properties.value.map(([name, field]) => {
+  values.value = Object.fromEntries(properties.value.filter(
+    ([name]) => !isSaved(name) || Object.hasOwn(props.modelValue, name),
+  ).map(([name, field]) => {
     if (Object.hasOwn(props.modelValue, name)) {
       return [name, props.modelValue[name] as string | number | boolean | null]
     }
@@ -41,6 +49,17 @@ function resetValues(): void {
 
 watch(() => props.schema, resetValues, { immediate: true })
 watch(() => props.modelValue, (value) => { values.value = { ...value } }, { deep: true })
+
+function isSaved(name: string): boolean {
+  return props.saved.includes(name)
+}
+
+/** Leave a saved setting unmentioned, which keeps it, or ask for its removal. */
+function setRemoved(name: string, removed: boolean): void {
+  const { [name]: _dropped, ...rest } = values.value
+  values.value = removed ? { ...rest, [name]: null } : rest
+  emit('update:modelValue', values.value)
+}
 
 function acceptsNull(field: JsonSchema): boolean {
   return field.type === 'null' || field.anyOf?.some((option) => option.type === 'null') === true
@@ -74,6 +93,7 @@ function enumIndex(field: JsonSchema, value: string | number | boolean | null | 
 
 function update(name: string, field: JsonSchema, event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement
+  if (isSaved(name) && input.value === '') { setRemoved(name, false); return }
   const type = scalarType(field)
   const options = enumValues(field)
   const value: string | number | boolean | null = options
@@ -96,13 +116,13 @@ function update(name: string, field: JsonSchema, event: Event): void {
   <form class="schema-form" @submit.prevent="emit('submit')">
     <p v-if="schema.description" class="muted">{{ schema.description }}</p>
     <div v-for="[name, field] in properties" :key="name" class="schema-form__field">
-      <label :for="`config-${name}`">
+      <label :for="`${idPrefix}-${name}`">
         {{ field.title ?? name }}
         <span v-if="schema.required?.includes(name)" aria-label="required">*</span>
       </label>
       <select
         v-if="enumValues(field)"
-        :id="`config-${name}`"
+        :id="`${idPrefix}-${name}`"
         :value="enumIndex(field, values[name])"
         :disabled="disabled"
         :required="schemaRequired(name) && !acceptsNull(field)"
@@ -114,7 +134,7 @@ function update(name: string, field: JsonSchema, event: Event): void {
       </select>
       <select
         v-else-if="scalarType(field) === 'boolean' && acceptsNull(field)"
-        :id="`config-${name}`"
+        :id="`${idPrefix}-${name}`"
         :value="values[name] === null ? '' : String(values[name])"
         :disabled="disabled"
         @change="update(name, field, $event)"
@@ -125,7 +145,7 @@ function update(name: string, field: JsonSchema, event: Event): void {
       </select>
       <input
         v-else-if="scalarType(field) === 'boolean'"
-        :id="`config-${name}`"
+        :id="`${idPrefix}-${name}`"
         type="checkbox"
         :checked="Boolean(values[name])"
         :disabled="disabled"
@@ -133,13 +153,24 @@ function update(name: string, field: JsonSchema, event: Event): void {
       >
       <input
         v-else
-        :id="`config-${name}`"
+        :id="`${idPrefix}-${name}`"
         :type="inputType(field)"
         :value="values[name] ?? ''"
-        :disabled="disabled"
-        :required="schemaRequired(name) && !acceptsNull(field)"
+        :disabled="disabled || (isSaved(name) && values[name] === null)"
+        :required="schemaRequired(name) && !acceptsNull(field) && !isSaved(name)"
+        :placeholder="isSaved(name) ? 'Saved. Leave blank to keep it.' : undefined"
+        :autocomplete="field.writeOnly ? 'off' : undefined"
         @input="update(name, field, $event)"
       >
+      <label v-if="isSaved(name) && !schemaRequired(name)" class="schema-form__remove">
+        <input
+          type="checkbox"
+          :checked="values[name] === null"
+          :disabled="disabled"
+          @change="setRemoved(name, ($event.target as HTMLInputElement).checked)"
+        >
+        Remove the saved value
+      </label>
       <p v-if="field.description" class="muted">{{ field.description }}</p>
     </div>
     <p v-if="properties.length === 0" class="muted">This provider does not declare configuration fields.</p>
@@ -151,6 +182,6 @@ function update(name: string, field: JsonSchema, event: Event): void {
 .schema-form { display: grid; gap: var(--space-3); }
 .schema-form p { margin: 0; }
 .schema-form__field { display: grid; gap: var(--space-1); }
-.schema-form__field > label { font-weight: 600; }
+.schema-form__field > label:not(.schema-form__remove) { font-weight: 600; }
 .schema-form input:not([type='checkbox']), .schema-form select { max-width: 32rem; padding: var(--space-2); }
 </style>

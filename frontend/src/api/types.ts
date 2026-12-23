@@ -248,6 +248,8 @@ export interface Provider {
   file_pinned_settings?: string[]
   /** Configured values that the API has classified as safe to show; credentials are omitted. */
   current_settings?: Record<string, unknown>
+  /** Names of saved settings whose values are withheld. Empty for a read-only credential. */
+  saved_secret_settings?: string[]
 }
 
 export interface LastRun {
