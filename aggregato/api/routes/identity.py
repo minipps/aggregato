@@ -16,7 +16,7 @@ from starlette.requests import Request
 from aggregato.api.clock import now as request_now
 from aggregato.api.errors import ProblemError
 from aggregato.api.pagination import clamp_limit
-from aggregato.api.queries import aware, fetch_page
+from aggregato.api.queries import fetch_page
 from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import creators, merge_log, resolution_queue, works
@@ -196,8 +196,8 @@ async def _present(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[Merg
                 winner_name=then.get(row.winner_id),
                 other_names=[then[item] for item in others[row.id] if item in then],
                 decision=decisions.get(questions.get(row.id)),
-                performed_at=aware(row.performed_at),
-                undone_at=aware(row.undone_at),
+                performed_at=row.performed_at,
+                undone_at=row.undone_at,
                 undo_url=f"/api/v1/merge-log/{row.id}/undo",
             )
         )

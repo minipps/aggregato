@@ -1,4 +1,4 @@
-"""The  identity journey through the real writer ."""
+"""The identity journey through the real writer."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Search runs against both dialects .
+"""Search runs against both dialects.
 
 The SQLite path is exercised for real, because FTS5's MATCH grammar is where the interesting
 failures live: a title containing ``AND`` or an apostrophe is a syntax error waiting to happen, and
@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Table, event, func, literal, or_, select, text
+from sqlalchemy import event, func, literal, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -27,8 +27,8 @@ from aggregato.db.search import (
     _postgres_query,
     create_search_index,
     index_document,
+    matching_ref_ids,
     review_condition,
-    search_condition,
     unindex_document,
     unindex_reviews,
     work_title_condition,
@@ -96,13 +96,13 @@ def test_operator_input_becomes_the_words_to_look_for(raw: str, fts5: str, postg
 @requires_fts5
 async def test_a_document_is_findable_after_indexing(conn: AsyncConnection) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Dune Part Two")
-    assert await _matching(conn, SearchKind.WORK_TITLE, "dune") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "dune") == ["work-1"]
 
 
 @requires_fts5
 async def test_search_is_case_insensitive(conn: AsyncConnection) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Dune Part Two")
-    assert await _matching(conn, SearchKind.WORK_TITLE, "DUNE") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "DUNE") == ["work-1"]
 
 
 @requires_fts5
@@ -112,7 +112,7 @@ async def test_search_ignores_diacritics(conn: AsyncConnection) -> None:
     await index_document(
         conn, SearchKind.WORK_TITLE, "work-1", "Le Fabuleux Destin d'Amélie Poulain"
     )
-    assert await _matching(conn, SearchKind.WORK_TITLE, "amelie") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "amelie") == ["work-1"]
 
 
 @requires_fts5
@@ -133,7 +133,7 @@ async def test_the_beginning_of_each_word_is_enough(
 ) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "wanted", title)
     await index_document(conn, SearchKind.WORK_TITLE, "other", "Abundance of Queues")
-    assert await _matching(conn, SearchKind.WORK_TITLE, typed) == ["wanted"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, typed) == ["wanted"]
 
 
 @requires_fts5
@@ -143,8 +143,8 @@ async def test_kinds_do_not_collide(conn: AsyncConnection) -> None:
         conn, SearchKind.REVIEW_TEXT, "opinion-9", "Solaris was slow and wonderful"
     )
 
-    assert await _matching(conn, SearchKind.WORK_TITLE, "solaris") == ["work-1"]
-    assert await _matching(conn, SearchKind.REVIEW_TEXT, "solaris") == ["opinion-9"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "solaris") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.REVIEW_TEXT, "solaris") == ["opinion-9"]
 
 
 @requires_fts5
@@ -154,7 +154,7 @@ async def test_the_kind_column_is_not_itself_searchable(conn: AsyncConnection) -
     Without that, searching for the kind name would match every row in the index.
     """
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Solaris")
-    assert await _matching(conn, SearchKind.WORK_TITLE, "work_title") == []
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "work_title") == []
 
 
 @requires_fts5
@@ -162,16 +162,16 @@ async def test_reindexing_replaces_rather_than_duplicates(conn: AsyncConnection)
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Working Title")
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Actual Title")
 
-    assert await _matching(conn, SearchKind.WORK_TITLE, "actual") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "actual") == ["work-1"]
     # The old text must be gone, or a corrected title stays findable under its mistake forever.
-    assert await _matching(conn, SearchKind.WORK_TITLE, "working") == []
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "working") == []
 
 
 @requires_fts5
 async def test_unindexing_removes_the_document(conn: AsyncConnection) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Stalker")
     await unindex_document(conn, SearchKind.WORK_TITLE, "work-1")
-    assert await _matching(conn, SearchKind.WORK_TITLE, "stalker") == []
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "stalker") == []
 
 
 @requires_fts5
@@ -182,10 +182,14 @@ async def test_unindexing_an_items_reviews_leaves_other_items_alone(conn: AsyncC
 
     await unindex_reviews(conn, 17)
 
-    assert await _matching(conn, SearchKind.REVIEW_TEXT, "stalker") == ["1:7", "170:0", "7:17"]
-    assert await _matching(conn, SearchKind.WORK_TITLE, "stalker") == ["17:0"]
+    assert await matching_ref_ids(conn, SearchKind.REVIEW_TEXT, "stalker") == [
+        "1:7",
+        "170:0",
+        "7:17",
+    ]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "stalker") == ["17:0"]
     await index_document(conn, SearchKind.REVIEW_TEXT, "17:0", "Seen a third time")
-    assert await _matching(conn, SearchKind.REVIEW_TEXT, "third") == ["17:0"]
+    assert await matching_ref_ids(conn, SearchKind.REVIEW_TEXT, "third") == ["17:0"]
 
 
 @requires_fts5
@@ -232,7 +236,7 @@ async def test_hostile_input_returns_a_result_set_rather_than_an_error(
 ) -> None:
     """Every one of these is an FTS5 syntax error or an injection attempt if passed through raw."""
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Alien vs. Predator")
-    result = await _matching(conn, SearchKind.WORK_TITLE, hostile)
+    result = await matching_ref_ids(conn, SearchKind.WORK_TITLE, hostile)
     assert isinstance(result, list)
     # And the table is still there, which the next assertion would fail on if it were not.
     await index_document(conn, SearchKind.WORK_TITLE, "work-2", "Still Working")
@@ -241,7 +245,7 @@ async def test_hostile_input_returns_a_result_set_rather_than_an_error(
 @requires_fts5
 async def test_a_title_containing_a_boolean_word_is_findable(conn: AsyncConnection) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Alien vs. Predator")
-    assert await _matching(conn, SearchKind.WORK_TITLE, "alien predator") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "alien predator") == ["work-1"]
 
 
 @requires_fts5
@@ -249,7 +253,7 @@ async def test_multiple_terms_narrow_rather_than_widen(conn: AsyncConnection) ->
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Blade Runner 2049")
     await index_document(conn, SearchKind.WORK_TITLE, "work-2", "Blade")
 
-    assert await _matching(conn, SearchKind.WORK_TITLE, "blade runner") == ["work-1"]
+    assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "blade runner") == ["work-1"]
 
 
 @requires_fts5
@@ -324,7 +328,7 @@ async def test_review_search_matches_provider_item_prefix(conn: AsyncConnection)
 def test_postgres_condition_compiles_to_a_tsquery_of_prefixes() -> None:
     from aggregato.db.schema import works
 
-    condition = search_condition("postgresql", _as_text(works), SearchKind.WORK_TITLE, "dune")
+    condition = work_title_condition("postgresql", works.c.id, "dune")
     sql = str(condition.compile(dialect=postgresql.dialect()))
 
     # websearch_to_tsquery and plainto_tsquery cannot match the beginning of a word.
@@ -378,27 +382,4 @@ def test_an_unsupported_dialect_is_rejected_rather_than_silently_degraded() -> N
     from aggregato.db.schema import works
 
     with pytest.raises(ValueError, match="unsupported dialect"):
-        search_condition("mysql", _as_text(works), SearchKind.WORK_TITLE, "dune")
-
-
-# --- helpers ----------------------------------------------------------------------------------
-
-
-def _as_text(table: Table) -> object:
-    """The id column as text, which is how ref_id is stored for both UUID and integer keys."""
-    from sqlalchemy import cast
-    from sqlalchemy.types import Text
-
-    return cast(table.c.id, Text)
-
-
-async def _matching(conn: AsyncConnection, kind: SearchKind, term: str) -> list[str]:
-    """Run the real subquery and return the ref_ids it selects, in insertion order."""
-    from sqlalchemy import column, literal_column, table
-
-    index = table("search_index", column("kind"), column("ref_id"))
-    condition = search_condition("sqlite", literal_column("ref_id"), kind, term)
-    result = await conn.execute(
-        select(index.c.ref_id).where(index.c.kind == str(kind)).where(condition)
-    )
-    return [row[0] for row in result]
+        work_title_condition("mysql", works.c.id, "dune")

@@ -104,9 +104,9 @@ def test_now_playing_state_columns_are_portable() -> None:
     """The transient monitor state uses only the shared JSON and UTC timestamp types."""
     expected = {
         "now_playing_item": ("JSON", True),
-        "now_playing_changed_at": ("DateTime", True),
-        "now_playing_checked_at": ("DateTime", True),
-        "now_playing_next_poll_at": ("DateTime", True),
+        "now_playing_changed_at": ("UtcDateTime", True),
+        "now_playing_checked_at": ("UtcDateTime", True),
+        "now_playing_next_poll_at": ("UtcDateTime", True),
         "now_playing_failures": ("Integer", False),
         "now_playing_config_fingerprint": ("String", True),
     }

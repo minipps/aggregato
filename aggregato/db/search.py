@@ -214,34 +214,6 @@ async def rebuild_work_document(conn: AsyncConnection, work_id: object) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, str(work_id), " ".join(forms))
 
 
-def search_condition(
-    dialect: str,
-    target: ColumnElement[str],
-    kind: SearchKind,
-    term: str,
-) -> ColumnElement[bool]:
-    """Build the ``WHERE`` fragment restricting ``target`` to rows matching ``term``.
-
-    Expressed as an ``IN (SELECT ref_id …)`` subquery rather than materializing matches in Python.
-
-    Args:
-        dialect: ``"sqlite"`` or ``"postgresql"``.
-        target: An id column with the same text representation as the indexed ``ref_id``.
-        kind: Which documents to search.
-        term: Raw operator input. **Not** a query language — see :func:`_fts5_query`; a user
-            typing ``AND`` or a stray quote gets a search for those characters, not a syntax error
-            and not an injection.
-
-    Returns:
-        A boolean SQL expression.
-
-    Raises:
-        ValueError: Unsupported dialect.
-    """
-    matches = _matching_refs(dialect, kind, term).subquery()
-    return target.in_(select(matches.c.ref_id))
-
-
 def work_title_condition(
     dialect: str, target: ColumnElement[object], term: str
 ) -> ColumnElement[bool]:
@@ -296,9 +268,7 @@ def _matching_refs(dialect: str, kind: SearchKind, term: str) -> Any:
     return query.columns(column("ref_id", Text))
 
 
-async def matching_ref_ids(
-    conn: AsyncConnection, kind: SearchKind, term: str, *, limit: int | None = None
-) -> list[str]:
+async def matching_ref_ids(conn: AsyncConnection, kind: SearchKind, term: str) -> list[str]:
     """The ``ref_id``s matching ``term``, as text.
 
     This materializing helper is for small diagnostic and test results. Use
@@ -308,8 +278,7 @@ async def matching_ref_ids(
     Args:
         conn: Any connection.
         kind: Which documents to search.
-        term: Raw operator input; sanitized the same way as in :func:`search_condition`.
-        limit: Optional maximum ids to return. ``None`` returns every match.
+        term: Raw operator input; not a query language, see :func:`_fts5_query`.
 
     Returns:
         Matching ``ref_id`` values, as stored.
@@ -319,11 +288,7 @@ async def matching_ref_ids(
     """
     dialect = conn.dialect.name
     matches = _matching_refs(dialect, kind, term).subquery()
-    statement = select(matches.c.ref_id)
-    if limit is not None:
-        statement = statement.limit(limit)
-    result = await conn.execute(statement)
-    return [row[0] for row in result]
+    return list(await conn.scalars(select(matches.c.ref_id)))
 
 
 def _fts5_query(term: str) -> str:

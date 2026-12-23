@@ -29,9 +29,10 @@ from aggregato.api.pagination import SortKey, SortOrder, clamp_limit
 from aggregato.api.queries import (
     WorkAggregate,
     aggregate_filters,
-    aware,
     credit_filter,
     fetch_page,
+    item_opinions,
+    logged_between,
     media_type_values,
     not_a_cross_provider_echo,
     opinion_facts,
@@ -118,10 +119,7 @@ async def list_entries(
     credited = credit_filter(entries.c.work_id, creator, role)
     if credited is not None:
         conditions.append(credited)
-    if from_ is not None:
-        conditions.append(entries.c.logged_at >= _utc(from_))
-    if to is not None:
-        conditions.append(entries.c.logged_at <= _utc(to))
+    conditions.extend(logged_between(from_, to))
     if score_min is not None:
         conditions.append(facts.c.score >= score_min)
     if score_max is not None:
@@ -166,13 +164,21 @@ async def list_entries(
             include_subunits=include_subunits,
             include_deleted=include_deleted,
         )
+        judged = await item_opinions(
+            conn,
+            [row.provider_item_id for row in page.items],
+            include_deleted=include_deleted,
+        )
 
     embedded = {
         work_id: work_from_row(row, aggregates.get(work_id, WorkAggregate()))
         for work_id, row in rows.items()
     }
     return PageResponse(
-        items=[entry_from_row(row, embedded.get(row.work_id)) for row in page.items],
+        items=[
+            entry_from_row(row, embedded.get(row.work_id), judged.get(row.provider_item_id))
+            for row in page.items
+        ],
         next_cursor=page.next_cursor,
     )
 
@@ -184,17 +190,6 @@ def _sort_column(sort: SortKey, facts: Any) -> ColumnElement[Any]:
     if sort == "score":
         return cast("ColumnElement[Any]", facts.c.score)
     return entries.c.logged_at
-
-
-def _utc(value: datetime) -> datetime:
-    """Read a boundary timestamp as UTC when the client omitted the offset.
-
-    Rejecting it would be defensible, but every stored timestamp is UTC and assuming so is what the
-    operator meant; the alternative is a 422 for ``from=2026-01-01``.
-    """
-    coerced = aware(value)
-    assert coerced is not None
-    return coerced
 
 
 @router.delete("/entries/{id}", status_code=204)

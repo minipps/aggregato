@@ -114,7 +114,9 @@ provider-item and ingest-failure payloads; it is not physical database usage and
 and other overhead. `database_bytes` sums the active on-disk SQLite database and its `-wal` and
 `-shm` files. It reports zero for PostgreSQL and in-memory SQLite. Image-cache bytes come from the
 cached image sizes recorded by the service. Turning off image caching returns a local placeholder
-immediately; the cleanup worker then removes cached image rows and files. Portable archives omit
+immediately; the cleanup worker then removes the image files. Small copies for lists are kept in
+`thumbnails` beside `images`; they are made again when needed, so neither the reported size nor a
+backup includes them. Portable archives omit
 ingest-failure payloads and diagnostics; keep a private full database backup if that evidence must
 be retained.
 

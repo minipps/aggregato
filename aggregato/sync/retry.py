@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from aggregato.domain.clock import Clock
 from aggregato.domain.enums import ErrorClass, ProviderStatus
@@ -72,20 +72,6 @@ class RetryDecision:
                 f"{self.next_run_at}: retrying it risks account lockout, a deeper block, or "
                 f"hammering a platform whose payload changed "
             )
-
-
-def lineage_id_for(retry_of: UUID | None) -> UUID:
-    """The ``lineage_id`` a starting run belongs to.
-
-    Args:
-        retry_of: The lineage of the run this attempt retries, from the previous
-            :attr:`RetryDecision.lineage_id`. ``None`` when this is not a retry.
-
-    Returns:
-        ``retry_of`` unchanged for a retry, so every attempt at one logical piece of work groups
-        together; a fresh UUID otherwise.
-    """
-    return retry_of if retry_of is not None else uuid4()
 
 
 def plan_after_success(*, clock: Clock, normal_interval: timedelta) -> RetryDecision:

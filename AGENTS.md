@@ -46,9 +46,10 @@ exists to make a requirement physically true rather than reviewed:
 - **API** (`aggregato/main.py`) — FastAPI under `/api/v1`, serves the built SPA at everything else.
   Never runs syncs; `import-linter` forbids `aggregato.api -> aggregato.sync`.
 - **Scheduler** (`aggregato/worker.py` → `sync/scheduler.py` → `sync/dispatch.py`) — polls a
-  database-backed due-queue, claims a provider, and calls `dispatch`, which owns the run:
-  open `sync_runs` row → replay stale payloads if `schema_version` advanced → `execute_run` →
-  ingest → close run → reschedule via the retry ladder.
+  database-backed due-queue, claims a provider, and calls `dispatch`, which turns it into a
+  `RunPlan`. `sync/run.py` carries that out: open `sync_runs` row → replay stale payloads if
+  `schema_version` advanced → `execute_run` → ingest (`sync/write.py`) → close run and reschedule
+  via the retry ladder (`sync/lifecycle.py`).
 - **Child per run** (`sync/runner.py` spawns `sync/child.py`) — imports exactly **one** provider,
   has **no database engine**, streams JSON-lines messages (`sync/protocol.py`) on stdout while
   logging to stderr. The parent validates every line, kills on wall clock, and performs all writes.

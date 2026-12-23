@@ -37,7 +37,8 @@ _WORKER_LOCK_KEY = 482901737
 @contextmanager
 def _sqlite_worker_lock(database_url: str) -> Generator[bool]:
     url = make_url(database_url)
-    # ponytail: one worker per SQLite file; durable ownership is for multi-host workers.
+    # One worker per SQLite file. Workers on several hosts would need ownership kept in the
+    # database.
     database = url.database
     if not database or database == ":memory:" or url.query.get("mode") == "memory":
         raise RuntimeError("the scheduler worker requires file-backed SQLite")

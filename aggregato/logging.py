@@ -16,8 +16,6 @@ from typing import Any
 
 __all__ = ["JsonFormatter", "RunContextFilter", "bind_run", "configure_logging", "current_run"]
 
-RUN_FIELDS = ("provider_id", "run_id", "lineage_id")
-
 # A ContextVar rather than a thread local: the API is async, and a task inherits the binding of the
 # context that spawned it. Empty means "not inside a run" — the API process logs that way.
 # `None`, not `{}`: a mutable ContextVar default is shared by every context (ruff B039).

@@ -36,8 +36,8 @@ def block_sockets(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail any test that reaches the network.
 
     Autouse and unconditional: every test runs offline and without credentials, so this is not
-    opt-in. Loopback is blocked too — an in-process ASGI transport
-    needs no socket, and a test that binds one has stopped being deterministic.
+    opt-in. Loopback is blocked too — an in-process ASGI transport needs no
+    socket, and a test that binds one has stopped being deterministic.
     """
 
     def guard(*args: object, **kwargs: object) -> None:

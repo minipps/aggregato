@@ -215,7 +215,7 @@ async def test_child_state_reaches_authenticated_ws_and_survives_restart(
         assert payload["items"][0]["work"]["title"] == "First track"
         failed = await _state(app.state.engine, "recorded_failure")
         assert failed["now_playing_failures"] == 1
-        assert _aware(failed["now_playing_next_poll_at"]) == NOW + timedelta(minutes=1)
+        assert failed["now_playing_next_poll_at"] == NOW + timedelta(minutes=1)
         assert await _count(app.state.engine, entries) == 0
         assert await _count(app.state.engine, provider_items) == 0
         assert await _count(app.state.engine, sync_runs) == 0
@@ -239,9 +239,3 @@ async def test_child_state_reaches_authenticated_ws_and_survives_restart(
         monitor = NowPlayingMonitor(restarted.state.engine, config, clock=clock)
         assert await monitor.poll_once() == 1
         assert (await _snapshot(restarted))["items"] == []
-
-
-def _aware(value: object) -> object:
-    if isinstance(value, datetime) and value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value

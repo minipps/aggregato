@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aggregato.api.deps import require_websocket_auth
 from aggregato.api.errors import ProblemError
-from aggregato.api.queries import aware
 from aggregato.api.schemas import image_path
 from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers
@@ -102,38 +99,14 @@ async def now_playing_socket(websocket: WebSocket) -> None:
         for info in discover_providers(websocket.app.state.config.provider_dir)
         if Capability.NOW_PLAYING.value in info.capabilities
     }
-    await websocket.accept()
-    previous_state: str | None = None
-    try:
-        while True:
-            snapshot = await _snapshot(
-                websocket.app.state.engine,
-                capable_ids=capable_ids,
-                generated_at=websocket.app.state.clock.now(),
-            )
-            state = json.dumps(
-                snapshot.model_dump(mode="json", exclude={"generated_at"}),
-                separators=(",", ":"),
-                sort_keys=True,
-            )
-            if state != previous_state:
-                await websocket.send_text(
-                    json.dumps(
-                        snapshot.model_dump(mode="json"),
-                        separators=(",", ":"),
-                        sort_keys=True,
-                    )
-                )
-                previous_state = state
-            try:
-                async with asyncio.timeout(0.5):
-                    while (await websocket.receive())["type"] != "websocket.disconnect":
-                        pass
-            except TimeoutError:
-                continue
-            return
-    except (WebSocketDisconnect, RuntimeError, ConnectionError):
-        return
+    app = websocket.app
+    await app.state.live.stream(
+        websocket,
+        "now-playing",
+        lambda: _snapshot(
+            app.state.engine, capable_ids=capable_ids, generated_at=app.state.clock.now()
+        ),
+    )
 
 
 async def _snapshot(
@@ -143,7 +116,6 @@ async def _snapshot(
     generated_at: datetime,
 ) -> NowPlayingSnapshot:
     """Read and validate fresh playback state in one transaction."""
-    generated_at = aware(generated_at) or generated_at.replace(tzinfo=UTC)
     if not capable_ids:
         return NowPlayingSnapshot(generated_at=generated_at)
 
@@ -164,8 +136,8 @@ async def _snapshot(
 
     items: list[NowPlayingItem] = []
     for row in rows:
-        checked_at = aware(row.now_playing_checked_at)
-        changed_at = aware(row.now_playing_changed_at)
+        checked_at = row.now_playing_checked_at
+        changed_at = row.now_playing_changed_at
         if (
             row.now_playing_item is None
             or checked_at is None

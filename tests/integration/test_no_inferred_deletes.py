@@ -1,4 +1,4 @@
-"""A provider that does not report deletions never erases history by default ."""
+"""A provider that does not report deletions never erases history by default."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from aggregato.db.engine import create_engine
 from aggregato.db.schema import entries, metadata, provider_state, providers
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import FetchMode
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 from tests.conftest import FrozenClock
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
@@ -70,12 +71,14 @@ async def test_a_provider_without_reports_deletes_never_inferrs_tombstones(
     await run_once(
         engine,
         config(FIXTURE),
-        provider_id="fixture",
-        mode=FetchMode.FULL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.FULL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
     async with engine.connect() as conn:
@@ -87,12 +90,14 @@ async def test_a_provider_without_reports_deletes_never_inferrs_tombstones(
     await run_once(
         engine,
         config(empty),
-        provider_id="fixture",
-        mode=FetchMode.FULL,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=FetchMode.FULL,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
 

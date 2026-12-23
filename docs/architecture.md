@@ -37,11 +37,14 @@ These are targets, not capacity claims for every deployment. The bench suite cov
 |---|---|
 | Filtered entries, first page at 1M rows | p95 under 1,000 ms |
 | Filtered entries, deep page at 1M rows | Within 20% of first-page latency |
+| Works, creators, and the last week's statistics, one page at 1M rows | Under 250 ms |
+| All-time statistics and creators sorted by logged entries at 1M rows | Under 5 s |
 | Ingest scaling, 10k to 1M rows | No more than 10% throughput regression |
 | Ingest scaling, 1,000 to 50,000 works | No more than 50% more time per record |
+| Resync of unchanged records | At most a fifth of the time to write them |
 | Batched creator resolution | At least 20,000 credit lookups/minute |
 | Clean install to first browsable sync | Under 15 minutes wall time; under 5 minutes operator time |
 | Successful now-playing check | Every 15 seconds |
 | Now-playing WebSocket refresh | Poll durable state every 500 ms; normal visibility within 16 seconds |
 | Now-playing freshness | Omit items last checked more than 45 seconds ago |
-| Built SPA, sum of individually gzipped output files | No more than 10% growth from the 79,799-byte baseline without justification |
+| Built SPA, sum of individually gzipped output files | No more than 10% growth from the 148,561-byte baseline without justification ([record](validation.md)) |

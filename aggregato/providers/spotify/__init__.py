@@ -85,10 +85,7 @@ class SpotifyConfig(BaseModel):
     )
     client_secret: SecretStr = Field(
         min_length=1,
-        description=(
-            "Spotify app client secret. Use a ${ENV_VAR} reference to keep it out of the config "
-            "file."
-        ),
+        description="Client secret from the same app.",
         json_schema_extra={"writeOnly": True},
     )
     refresh_token: SecretStr = Field(
@@ -96,8 +93,7 @@ class SpotifyConfig(BaseModel):
         description=(
             "Refresh token authorized with the user-read-recently-played scope. Spotify refresh "
             "tokens expire after six months; reauthorize when one expires. Development Mode also "
-            "requires a Premium app owner and an allowlisted account. Use a ${ENV_VAR} reference "
-            "to keep it out of the config file."
+            "requires a Premium app owner and an allowlisted account."
         ),
         json_schema_extra={"writeOnly": True},
     )
@@ -160,8 +156,8 @@ class SpotifyProvider:
                     yield RawRecord(native_id=_native_id(item), payload=item)
 
             oldest_ms = min(played_ms)
-            # ponytail: Spotify's millisecond cursor cannot page 50+ plays with the same timestamp;
-            # upgrade if the API adds a stable event-id cursor.
+            # Known limit: Spotify's millisecond cursor cannot page 50+ plays with the same
+            # timestamp. A stable event-id cursor would lift it, if the API ever adds one.
             next_before = _as_int(page.get("before"))
             if next_before is None or (before_ms is not None and next_before >= before_ms):
                 raise StructureChangedError(

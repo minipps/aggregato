@@ -110,7 +110,7 @@ async def test_no_endpoint_is_reachable_unauthenticated(
 
 
 async def test_cached_image_reads_without_credentials(client: httpx2.AsyncClient) -> None:
-    """Covers are embeddable in an <img>, which carries no bearer header ."""
+    """Covers are embeddable in an <img>, which carries no bearer header."""
     response = await client.get(f"/media/image/{'a' * 64}")
     assert response.status_code == 200
 
@@ -172,7 +172,7 @@ async def test_session_exchange_sets_httponly_cookie(client: httpx2.AsyncClient)
     assert session_cookie.startswith(f"{SESSION_COOKIE}=")
     assert "HttpOnly" in session_cookie
     assert "SameSite=lax" in session_cookie
-    # Plain HTTP is a supported LAN deployment, so Secure must not be forced on .
+    # Plain HTTP is a supported LAN deployment, so Secure must not be forced on.
     assert "Secure" not in session_cookie
     assert client.cookies[CSRF_COOKIE]
 
@@ -241,7 +241,7 @@ async def test_cookie_write_with_wrong_csrf_is_rejected(client: httpx2.AsyncClie
 
 
 async def test_bearer_write_needs_no_csrf(client: httpx2.AsyncClient) -> None:
-    """A browser never attaches a bearer token by itself, so there is nothing to forge ."""
+    """A browser never attaches a bearer token by itself, so there is nothing to forge."""
     response = await client.post("/probe", headers={"Authorization": f"Bearer {TOKEN}"})
     assert response.status_code == 200
 
@@ -266,7 +266,7 @@ async def test_expired_session_is_rejected(client: httpx2.AsyncClient, engine: A
 async def test_rotating_the_token_invalidates_an_existing_session(
     client: httpx2.AsyncClient, app: FastAPI, data_dir: Path
 ) -> None:
-    """The whole reason sessions live in the database and carry a token fingerprint ."""
+    """The whole reason sessions live in the database and carry a token fingerprint."""
     await client.post("/auth/session", headers={"Authorization": f"Bearer {TOKEN}"})
     assert (await client.get("/probe")).status_code == 200
 

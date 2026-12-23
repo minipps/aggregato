@@ -7,16 +7,17 @@ enabled.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.requests import Request
 
+from aggregato.api.deps import require_operator
 from aggregato.db.engine import transaction
-from aggregato.db.schema import provider_state, providers
+from aggregato.db.schema import ingest_failures, provider_state, providers, resolution_queue
 from aggregato.domain.enums import ProviderStatus
 
 router = APIRouter(tags=["operations"])
@@ -67,7 +68,7 @@ async def health(request: Request) -> Health:
         ProviderHealth(
             id=row.id,
             status=ProviderStatus(row.status),
-            last_success_at=_aware(row.last_success_at),
+            last_success_at=row.last_success_at,
             consecutive_failures=row.consecutive_failures or 0,
         )
         for row in rows
@@ -76,12 +77,43 @@ async def health(request: Request) -> Health:
     return Health(status="degraded" if degraded else "ok", providers=items)
 
 
-def _aware(value: datetime | None) -> datetime | None:
-    """Stamp UTC on a timestamp SQLite handed back naive.
+class Attention(BaseModel):
+    """How many things wait for the operator, by where they are dealt with."""
 
-    Every stored timestamp is UTC (db/types.py), but SQLite has no timestamp type and drops the
-    offset, and the contract says timestamps carry one. This is that boundary.
+    providers: int
+    ingest_failures: int
+    resolutions: int
+
+
+@router.get("/attention", response_model=Attention, dependencies=[Depends(require_operator)])
+async def attention(request: Request) -> Attention:
+    """Count the providers that cannot sync, the records that failed, and the open match questions.
+
+    A creator of the same name in another media family is only a suggestion, so it is not counted.
+
+    Failure modes: 401 without credentials, 403 for a read-only one.
     """
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
+    broken = [str(ProviderStatus.DEGRADED), str(ProviderStatus.MISCONFIGURED)]
+    counts = select(
+        select(func.count())
+        .select_from(providers)
+        .where(providers.c.enabled, providers.c.status.in_(broken))
+        .scalar_subquery()
+        .label("providers"),
+        select(func.count())
+        .select_from(ingest_failures)
+        .where(ingest_failures.c.resolved_at.is_(None))
+        .scalar_subquery()
+        .label("ingest_failures"),
+        select(func.count())
+        .select_from(resolution_queue)
+        .where(
+            resolution_queue.c.decided_at.is_(None),
+            resolution_queue.c.suggestion_kind.is_distinct_from("cross_family_name"),
+        )
+        .scalar_subquery()
+        .label("resolutions"),
+    )
+    async with transaction(request.app.state.engine) as conn:
+        row = (await conn.execute(counts)).one()
+    return Attention(**row._mapping)

@@ -24,7 +24,8 @@ from aggregato.db.schema import (
 from aggregato.db.search import create_search_index
 from aggregato.domain.enums import FetchMode
 from aggregato.ingest.merge import merge_works
-from aggregato.sync.dispatch import run_once
+from aggregato.sync.lifecycle import RunPlan
+from aggregato.sync.run import run_once
 from tests.conftest import FrozenClock
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
@@ -76,12 +77,14 @@ async def _sync(engine: AsyncEngine, clock: FrozenClock, mode: FetchMode = Fetch
     await run_once(
         engine,
         _config(),
-        provider_id="fixture",
-        mode=mode,
-        cursor=None,
-        retry_step=0,
-        consecutive_failures=0,
-        interval_seconds=3600,
+        RunPlan(
+            provider_id="fixture",
+            mode=mode,
+            cursor=None,
+            retry_step=0,
+            consecutive_failures=0,
+            interval_seconds=3600,
+        ),
         clock=clock,
     )
     clock.advance(timedelta(hours=1))

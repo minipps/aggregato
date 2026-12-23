@@ -40,6 +40,8 @@ from aggregato.domain.enums import (
 from aggregato.logging import bind_run
 from aggregato.providers.registry import discover_providers
 from aggregato.sync.errors import action_required
+from aggregato.sync.lifecycle import release
+from aggregato.sync.retry import RetryDecision
 
 #: How often the loop looks for due work. Seconds rather than minutes because a "sync now" button
 #: writes ``next_run_at = now`` and the operator is watching; minutes rather than milliseconds
@@ -54,7 +56,6 @@ DEFAULT_MAX_CONCURRENT_RUNS = 3
 SHUTDOWN_GRACE_SECONDS = 3.0
 
 log = logging.getLogger(__name__)
-_UNSET = object()
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ class DueProvider:
     """What an operator asked for via ``POST /providers/{id}/sync``, if anything. ``None`` is the
     ordinary scheduled run, which is always incremental."""
     requested_lineage_id: UUID | None = None
-    """The durable lineage assigned to an operator request, if one is pending."""
+    """The lineage of the pending request, or of the failed attempt that the next run repeats."""
     enabled: bool = True
     status: ProviderStatus = ProviderStatus.IDLE
 
@@ -410,125 +411,6 @@ async def recover_interrupted_runs(engine: AsyncEngine, *, now: datetime) -> lis
     return provider_ids
 
 
-async def release(
-    engine: AsyncEngine,
-    provider_id: str,
-    *,
-    status: ProviderStatus,
-    next_run_at: datetime | None,
-    retry_step: int,
-    consecutive_failures: int,
-    now: datetime,
-    last_success_at: datetime | None = None,
-    last_error: dict[str, str] | None = None,
-    effective_interval_seconds: int | None = None,
-    run_id: int | None = None,
-    run_status: RunStatus | None = None,
-    items_seen: int | None = None,
-    items_written: int | None = None,
-    items_failed: int | None = None,
-    error_class: ErrorClass | None = None,
-    error_message: str | None = None,
-    log_excerpt: str | None = None,
-    log: str | None = None,
-    raw_responses: list[dict[str, object]] | None = None,
-    cursor_after: dict[str, object] | None = None,
-    phase: RunPhase | None = None,
-    requested_lineage_id: UUID | object | None = _UNSET,
-) -> None:
-    """Record a run's outcome and reschedule.
-
-    The scheduler does not decide retry policy; it persists the retry ladder's outcome.
-    """
-    async with transaction(engine) as conn:
-        if run_id is not None and run_status is not None:
-            run_result = await conn.execute(
-                update(sync_runs)
-                .where(
-                    sync_runs.c.id == run_id,
-                    sync_runs.c.status == str(RunStatus.RUNNING),
-                )
-                .values(
-                    status=str(run_status),
-                    finished_at=now,
-                    items_seen=items_seen or 0,
-                    items_written=items_written or 0,
-                    items_failed=items_failed or 0,
-                    error_class=str(error_class) if error_class else None,
-                    error_message=error_message,
-                    log_excerpt=log_excerpt,
-                    log=log,
-                    raw_responses=raw_responses,
-                    cursor_after=cursor_after,
-                    phase=str(
-                        phase
-                        or (
-                            RunPhase.FINISHED
-                            if run_status is not RunStatus.FAILED
-                            else RunPhase.FAILED
-                        )
-                    ),
-                    updated_at=now,
-                    progress_revision=sync_runs.c.progress_revision + 1,
-                )
-            )
-            if run_result.rowcount != 1:
-                # Recovery or a newer owner already closed this attempt. Its late completion has
-                # no authority to update provider state or replace the newer owner's schedule.
-                return
-
-        provider_values: dict[str, object] = {
-            "status": case(
-                (providers.c.enabled.is_(True), str(status)),
-                else_=str(ProviderStatus.DISABLED),
-            ),
-            "updated_at": now,
-        }
-        if last_error is not None or status is ProviderStatus.IDLE:
-            provider_values["last_error"] = last_error
-        await conn.execute(
-            update(providers)
-            .where(
-                providers.c.id == provider_id,
-                providers.c.status == str(ProviderStatus.SYNCING),
-            )
-            .values(provider_values)
-        )
-        values: dict[str, object] = {
-            "next_run_at": next_run_at,
-            "retry_step": retry_step,
-            "consecutive_failures": consecutive_failures,
-        }
-        if last_success_at is not None:
-            values["last_success_at"] = last_success_at
-        if effective_interval_seconds is not None:
-            values["effective_interval_seconds"] = effective_interval_seconds
-        if requested_lineage_id is not _UNSET:
-            values["requested_lineage_id"] = requested_lineage_id
-        if cursor_after is not None:
-            values["cursor"] = cursor_after
-        running_elsewhere = (
-            select(1)
-            .select_from(sync_runs)
-            .where(
-                sync_runs.c.provider_id == provider_id,
-                sync_runs.c.status == str(RunStatus.RUNNING),
-            )
-        )
-        if run_id is not None:
-            running_elsewhere = running_elsewhere.where(sync_runs.c.id != run_id)
-        state_result = await conn.execute(
-            update(provider_state)
-            .where(
-                provider_state.c.provider_id == provider_id,
-                ~exists(running_elsewhere),
-            )
-            .values(values)
-        )
-        if state_result.rowcount != 1:
-            raise RuntimeError(f"release found another running sync for provider {provider_id!r}")
-
-
 class Scheduler:
     """The poll loop.
 
@@ -643,18 +525,21 @@ class Scheduler:
                     await release(
                         self._engine,
                         due.provider_id,
-                        status=ProviderStatus.DEGRADED,
-                        next_run_at=now + timedelta(seconds=due.interval_seconds),
-                        retry_step=due.retry_step,
-                        consecutive_failures=due.consecutive_failures + 1,
+                        RetryDecision(
+                            next_run_at=now + timedelta(seconds=due.interval_seconds),
+                            retry_step=due.retry_step,
+                            consecutive_failures=due.consecutive_failures + 1,
+                            status=ProviderStatus.DEGRADED,
+                            error_class=ErrorClass.INTERNAL,
+                            lineage_id=None,
+                        ),
                         now=now,
+                        keep_lineage=True,
                         last_error={
                             "error_class": str(ErrorClass.INTERNAL),
                             "message": message,
                             "action_required": action_required(ErrorClass.INTERNAL),
                         },
-                        error_class=ErrorClass.INTERNAL,
-                        error_message=message,
                     )
 
     async def run_forever(self) -> None:

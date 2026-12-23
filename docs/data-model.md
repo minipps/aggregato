@@ -3,8 +3,10 @@
 [db/schema.py](../aggregato/db/schema.py) is authoritative for tables, columns, constraints, and indexes. Portable SQLAlchemy types are in [db/types.py](../aggregato/db/types.py); enum vocabularies are in [domain/enums.py](../aggregato/domain/enums.py). This guide records relationships and archive rules rather than duplicating the full schema.
 
 The database is single-user and has no `user_id` column. Storage uses SQLAlchemy Core connections,
-SQLite with WAL by default, or PostgreSQL. Timestamps are timezone-aware UTC; UUIDs and JSON use
-the shared portable types.
+SQLite with WAL by default, or PostgreSQL. UUIDs, JSON and timestamps use the shared portable types.
+
+Every timestamp column uses `TIMESTAMP`. It converts a time to UTC when writing or comparing, always
+returns one in UTC, and refuses a time without an offset. Code that reads a row must not repair it.
 
 ## Schema overview
 
@@ -22,6 +24,7 @@ the shared portable types.
 - Provider and domain vocabularies are closed. Enum values are text columns with CHECK constraints. Parent-side subject-reference validation allows only positive season, episode, track, disc, chapter, and volume numbers; unknown keys and empty objects become ingest failures, while null means a whole-work record.
 - A provider item is unique by provider and native item id. Entries with a platform event id are unique by provider and event id. Entries without one use the fallback key of provider item, kind, logged time, and canonical subject reference. Writers use unique constraints with upserts, never a read-before-write deduplication check.
 - provider_items.raw_payload is the source for normalization replay. Bump schema_version when normalization changes retained payload mapping. The worker replays stale items in count- and byte-bounded batches before fetching; an incomplete replay blocks fetch. A rejected replacement preserves the previous facts and item version.
+- A record that says exactly what its item was last written from, by `provider_items.written_hash`, only updates `last_seen_at`. Code that changes an item's stored facts by any other route clears that hash, so that the next sync writes the item again; so does inferring a delete, merging or undoing. Raise the writer's version in [unchanged.py](../aggregato/ingest/unchanged.py) when the writer starts to store something else for the same record.
 - The parent validates each record in a savepoint. A rejected record becomes an ingest failure while later records continue. The cursor advances only to a checkpoint flushed by the child; partial runs retain accepted records and resume from the last committed cursor. A run commits its records in short batches, so an interrupted one keeps the batches it finished, and other writers never wait for a whole import. On SQLite, runs download at the same time but write one after the other.
 - Log facts use deleted_at tombstones. Inferred tombstones require a successful full run, the operator's infer_deletes opt-in, a provider without reports_deletes, a passing window sanity check, and no record failures.
 - The operator can tombstone one entry (`DELETE /entries/{id}`); its provider item's opinions follow once that item has no live entry. These rows carry `deleted_by_operator`, and the writer's upserts leave them untouched, so neither a resync nor a normalization replay revives them. Other tombstones are cleared when the source reports the record again.

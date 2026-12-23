@@ -36,6 +36,23 @@ describe('SchemaForm', () => {
     expect(wrapper.text()).toContain('Stored locally.')
   })
 
+  it('explains and names every field, also one that may stay empty', () => {
+    const wrapper = mount(SchemaForm, {
+      props: {
+        schema: {
+          required: ['client_id'],
+          properties: {
+            client_id: { type: 'string' },
+            rss_url: { anyOf: [{ type: 'string', description: 'Overrides the username.' }, { type: 'null' }], default: null },
+          },
+        },
+      },
+    })
+    expect(wrapper.findAll('label').map((label) => label.text())).toEqual(['Client ID', 'RSS URL optional'])
+    expect(wrapper.get('#config-rss_url-help').text()).toBe('Overrides the username.')
+    expect(wrapper.get('#config-rss_url').attributes('aria-describedby')).toBe('config-rss_url-help')
+  })
+
   it('emits initial defaults and preserves an explicit null default', () => {
     const wrapper = mount(SchemaForm, { props: { schema } })
     const emitted = wrapper.emitted('update:modelValue')?.[0]?.[0]

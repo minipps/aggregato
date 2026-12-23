@@ -19,8 +19,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 
+from aggregato import __version__
 from aggregato.api.deps import CSRF_HEADER, register_auth, require_auth
 from aggregato.api.errors import register_error_handlers
+from aggregato.api.live import LiveSnapshots
 from aggregato.api.routes import (
     auth,
     creators,
@@ -29,12 +31,14 @@ from aggregato.api.routes import (
     health,
     identity,
     images,
+    imports,
     now_playing,
     opinions,
     providers,
     resolution,
     runs,
     stats,
+    sync_requests,
     works,
 )
 from aggregato.api.routes import settings as settings_routes
@@ -98,7 +102,7 @@ def create_app(
 
     app = FastAPI(
         title="Aggregato",
-        version="1.0.0",
+        version=__version__,
         lifespan=lifespan,
         # Apply authentication to every route by default; public routes opt out explicitly.
         dependencies=[Depends(require_auth)],
@@ -109,6 +113,7 @@ def create_app(
         openapi_url=f"{API_PREFIX}/openapi.json",
     )
     app.state.clock = clock
+    app.state.live = LiveSnapshots()
 
     register_error_handlers(app)
     register_auth(app, config=settings, engine=engine)
@@ -126,6 +131,8 @@ def create_app(
     app.include_router(images.router, prefix=API_PREFIX)
     app.include_router(now_playing.router, prefix=API_PREFIX)
     app.include_router(providers.router, prefix=API_PREFIX)
+    app.include_router(sync_requests.router, prefix=API_PREFIX)
+    app.include_router(imports.router, prefix=API_PREFIX)
     app.include_router(runs.router, prefix=API_PREFIX)
     app.include_router(stats.router, prefix=API_PREFIX)
     app.include_router(export.router, prefix=API_PREFIX)

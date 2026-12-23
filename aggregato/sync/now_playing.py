@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -19,20 +19,15 @@ from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers
 from aggregato.domain.clock import SYSTEM_CLOCK, Clock
 from aggregato.domain.enums import Capability, ErrorClass, RunStatus
-from aggregato.images.cache import register_source_on_connection
+from aggregato.images.cache import register_source
 from aggregato.providers.registry import ProviderInfo, discover_providers
-from aggregato.sync.dispatch import (
-    _provider_settings,
-    _public_provider_settings,
-    _secret_provider_settings,
-)
+from aggregato.providers.settings import split_settings
 from aggregato.sync.retry import plan_after_failure
 from aggregato.sync.runner import RunOutcome, RunRequest, execute_run
 
 log = logging.getLogger(__name__)
 
 NOW_PLAYING_INTERVAL = timedelta(seconds=15)
-NOW_PLAYING_STALE_AFTER = timedelta(seconds=45)
 NOW_PLAYING_WALL_CLOCK_SECONDS = 30
 NOW_PLAYING_MAX_CONCURRENT = 3
 MONITOR_WAKE_SECONDS = 1
@@ -122,7 +117,7 @@ class NowPlayingMonitor:
                 await conn.execute(
                     select(
                         providers.c.id,
-                        providers.c.enabled,
+                        providers.c.config,
                         provider_state.c.now_playing_next_poll_at,
                         provider_state.c.now_playing_config_fingerprint,
                         provider_state.c.now_playing_failures,
@@ -139,10 +134,10 @@ class NowPlayingMonitor:
         candidates: list[_Candidate] = []
         for row in rows:
             info = infos[row.id]
-            provider_config = self._config.providers.get(row.id)
-            if provider_config is not None and not provider_config.enabled:
+            configured = self._config.providers.get(row.id)
+            if configured is not None and not configured.enabled:
                 continue
-            settings = await _provider_settings(self._engine, self._config, row.id)
+            settings = self._config.settings_in_force(row.id, row.config)
             fingerprint = config_fingerprint(settings, info.schema_version)
             next_poll_at: datetime | None
             if row.now_playing_config_fingerprint != fingerprint:
@@ -150,18 +145,19 @@ class NowPlayingMonitor:
                 next_poll_at = now
                 failures = 0
             else:
-                next_poll_at = _aware(row.now_playing_next_poll_at)
+                next_poll_at = row.now_playing_next_poll_at
                 if next_poll_at is None or next_poll_at > now:
                     continue
                 failures = int(row.now_playing_failures or 0)
 
             state = row.kv if isinstance(row.kv, dict) else {}
+            plain, credentials = split_settings(info.config_schema, settings)
             candidates.append(
                 _Candidate(
                     info=info,
                     provider_id=row.id,
-                    config=_public_provider_settings(info.config_schema, settings),
-                    secrets=_secret_provider_settings(info.config_schema, settings),
+                    config=plain,
+                    secrets=credentials,
                     state={str(key): str(value) for key, value in state.items()},
                     fingerprint=fingerprint,
                     failures=failures,
@@ -260,13 +256,11 @@ class NowPlayingMonitor:
             changed_at: datetime | None = None
             if item_payload is not None:
                 old_item = current.now_playing_item
-                changed_at = (
-                    _aware(current.now_playing_changed_at) if old_item == item_payload else now
-                )
+                changed_at = current.now_playing_changed_at if old_item == item_payload else now
                 if changed_at is None:
                     changed_at = now
                 if item is not None and item.work.image_url:
-                    await register_source_on_connection(conn, item.work.image_url)
+                    await register_source(conn, item.work.image_url)
 
             await conn.execute(
                 update(provider_state)
@@ -291,9 +285,3 @@ def config_fingerprint(settings: dict[str, object], schema_version: int) -> str:
         default=str,
     )
     return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)

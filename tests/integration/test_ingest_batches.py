@@ -19,7 +19,8 @@ from aggregato.db.search import create_search_index
 from aggregato.domain.enums import FetchMode, MediaType, RunStatus
 from aggregato.domain.models import NormalizedBatch, NormalizedWork, RawRecord
 from aggregato.providers.registry import discover_providers
-from aggregato.sync import dispatch
+from aggregato.sync import write
+from aggregato.sync.lifecycle import OpenRun, RunPlan
 from aggregato.sync.runner import RunOutcome
 
 NOW = datetime(2026, 9, 1, 12, tzinfo=UTC)
@@ -28,8 +29,8 @@ PROVIDER = next(item for item in discover_providers() if item.id == "fixture")
 
 @pytest.fixture
 async def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncEngine]:
-    monkeypatch.setattr(dispatch, "INGEST_BATCH_RECORDS", 2)
-    monkeypatch.setattr(dispatch, "_SQLITE_WRITE_GAP_SECONDS", 0)
+    monkeypatch.setattr(write, "INGEST_BATCH_RECORDS", 2)
+    monkeypatch.setattr(write, "_SQLITE_WRITE_GAP_SECONDS", 0)
     value = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'aggregato.db'}")
     async with value.begin() as conn:
         await conn.run_sync(metadata.create_all)
@@ -67,6 +68,15 @@ def _outcome(prefix: str, count: int) -> RunOutcome:
     )
 
 
+def _run(run_id: int) -> OpenRun:
+    plan = RunPlan(provider_id="fixture", mode=FetchMode.FULL, interval_seconds=3600)
+    return OpenRun(id=run_id, plan=plan, lineage_id=uuid.uuid4(), started_at=NOW)
+
+
+async def _ignore(_written: int, _failed: int) -> None:
+    return None
+
+
 async def _works(engine: AsyncEngine) -> int:
     async with transaction(engine) as conn:
         return int(await conn.scalar(select(func.count()).select_from(works)) or 0)
@@ -77,26 +87,21 @@ async def test_an_interrupted_run_keeps_its_finished_batches(engine: AsyncEngine
 
     async def stop_after_the_second(written: int, failed: int) -> None:
         totals.append((written, failed))
-        if len(totals) == 2:
+        if len(totals) == 3:
             raise asyncio.CancelledError
 
     with pytest.raises(asyncio.CancelledError):
-        await dispatch._ingest(
-            engine,
-            PROVIDER,
-            _outcome("Film", 7),
-            provider_id="fixture",
-            run_id=1,
-            now=NOW,
-            on_commit=stop_after_the_second,
+        await write.ingest_outcome(
+            engine, PROVIDER, _run(1), _outcome("Film", 7), on_commit=stop_after_the_second
         )
 
-    assert totals == [(2, 0), (4, 0)]
+    assert totals == [(0, 0), (2, 0), (4, 0)]
     assert await _works(engine) == 4
-    # The next run reads the same records again, because the cursor never advanced.
-    assert await dispatch._ingest(
-        engine, PROVIDER, _outcome("Film", 7), provider_id="fixture", run_id=2, now=NOW
-    ) == (7, 0)
+    # The next run reads the same records again, because the cursor never advanced. It only has to
+    # write those that are missing.
+    assert await write.ingest_outcome(
+        engine, PROVIDER, _run(2), _outcome("Film", 7), on_commit=_ignore
+    ) == (3, 0)
     assert await _works(engine) == 7
 
 
@@ -109,19 +114,13 @@ async def test_others_can_write_between_two_batches(engine: AsyncEngine) -> None
             )
             await conn.commit()
 
-    await dispatch._ingest(
-        engine,
-        PROVIDER,
-        _outcome("Film", 5),
-        provider_id="fixture",
-        run_id=1,
-        now=NOW,
-        on_commit=save_a_setting,
+    await write.ingest_outcome(
+        engine, PROVIDER, _run(1), _outcome("Film", 5), on_commit=save_a_setting
     )
 
     async with transaction(engine) as conn:
         saved = set(await conn.scalars(select(settings.c.key)))
-    assert saved == {"after-2", "after-4", "after-5"}
+    assert saved == {"after-0", "after-2", "after-4", "after-5"}
 
 
 async def test_runs_that_finish_downloading_together_write_in_turn(engine: AsyncEngine) -> None:
@@ -132,19 +131,13 @@ async def test_runs_that_finish_downloading_together_write_in_turn(engine: Async
             order.append(name)
             await asyncio.sleep(0)
 
-        await dispatch._ingest(
-            engine,
-            PROVIDER,
-            _outcome(name, 6),
-            provider_id="fixture",
-            run_id=run_id,
-            now=NOW,
-            on_commit=note,
+        await write.ingest_outcome(
+            engine, PROVIDER, _run(run_id), _outcome(name, 6), on_commit=note
         )
 
     await asyncio.gather(run("First", 1), run("Second", 2))
 
-    assert order == ["First"] * 3 + ["Second"] * 3
+    assert order == ["First"] * 4 + ["Second"] * 4
     assert await _works(engine) == 12
 
 

@@ -5,7 +5,7 @@ suite unconditionally blocks sockets, while this job deliberately connects to it
 PostgreSQL service. It covers the database behaviours that SQLite cannot represent: concurrent
 migration DDL, previous-revision data preservation, an atomic claim race, transactional release/
 retry state, no-id writer idempotency, savepoint-atomic invalid records, writer persistence,
-manual creator split replay, and tsvector search.
+manual creator split replay, tsvector search, and browsing in every order.
 """
 
 from __future__ import annotations
@@ -14,10 +14,15 @@ import asyncio
 import multiprocessing
 import os
 import uuid
+from collections.abc import AsyncIterator
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from tempfile import TemporaryDirectory
+from typing import Any
 
+import httpx2
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Text, cast, func, select
@@ -25,6 +30,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from aggregato.api.routes.settings import _payload_byte_length
+from aggregato.config import load_config
 from aggregato.db import migrate as migration_module
 from aggregato.db.engine import create_engine, transaction
 from aggregato.db.migrate import upgrade_to_head
@@ -65,10 +71,15 @@ from aggregato.domain.models import (
 from aggregato.domain.ratings import RatingScale
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.writer import WriteContext, write_batches
-from aggregato.sync.scheduler import claim, release
+from aggregato.main import create_app
+from aggregato.sync.lifecycle import RunResult, release
+from aggregato.sync.retry import RetryDecision
+from aggregato.sync.runner import RunOutcome
+from aggregato.sync.scheduler import claim
 from aggregato.worker import single_worker_lock
 
 NOW = datetime(2026, 8, 7, 12, 0, tzinfo=UTC)
+PROFILE = "https://www.goodreads.com/user/show/1-someone"
 PREVIOUS_REVISION = "0013"
 
 
@@ -233,6 +244,94 @@ async def _check_previous_revision_migration(url: str) -> None:
         await _drop_database(url, database)
 
 
+@asynccontextmanager
+async def _operator_client(url: str) -> AsyncIterator[httpx2.AsyncClient]:
+    """The API over ``url``, called with the operator's token."""
+    token = "postgres-smoke-token"  # noqa: S105 - exists only for these checks
+    with TemporaryDirectory() as data:
+        environment = {"AGGREGATO_TOKEN": token, "AGGREGATO_DATABASE_URL": url}
+        app = create_app(load_config({**environment, "AGGREGATO_DATA": data}), run_migrations=False)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://smoke/api/v1/",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            yield client
+
+
+async def _check_provider_actions(client: httpx2.AsyncClient) -> None:
+    """Everything an operator can do to a provider. Several of these lock rows, as SQLite cannot."""
+    export = {"file": ("export.csv", b"Title,Author", "text/csv")}
+    for method, path, options, expected in (
+        ("PUT", "goodreads/config", {"json": {"profile_url": PROFILE}}, 200),
+        ("PATCH", "goodreads/config", {"json": {"profile_url": PROFILE}}, 200),
+        ("POST", "goodreads/check", {}, 202),
+        # The first request is still waiting for the worker.
+        ("POST", "goodreads/check", {}, 409),
+        ("POST", "goodreads/enable", {}, 200),
+        ("POST", "goodreads/sync", {"json": {"mode": "full"}}, 202),
+        ("GET", "goodreads/last-run", {}, 200),
+        ("POST", "goodreads/disable", {}, 200),
+        ("PUT", "fixture/config", {"json": {"path": "export.json"}}, 200),
+        ("POST", "fixture/enable", {}, 200),
+        ("POST", "fixture/import", {"files": export}, 202),
+    ):
+        response = await client.request(method, f"providers/{path}", **options)
+        assert response.status_code == expected, (method, path, response.text)
+
+
+async def _check_browsing(client: httpx2.AsyncClient) -> None:
+    """Every order of every list, one row to a page: each row once, whatever its sort value."""
+    for path, sorts in (
+        ("works", ("created_at", "last_logged_at", "title", "release_year", "score")),
+        ("creators", ("created_at", "name", "logged_count")),
+        ("entries", ("logged_at", "ingested_at", "score")),
+    ):
+        whole = {item["id"] for item in await _items(client, path, {"limit": "200"})}
+        assert len(whole) > 1, f"nothing to page through in {path}"
+        for sort in sorts:
+            for order in ("asc", "desc"):
+                walked = await _items(client, path, {"sort": sort, "order": order, "limit": "1"})
+                ids = [item["id"] for item in walked]
+                assert len(ids) == len(whole), (path, sort, order)
+                assert set(ids) == whole, (path, sort, order)
+
+    everything = {"from": "1900-01-01T00:00:00Z", "to": "2100-01-01T00:00:00Z"}
+    requests: list[tuple[str, dict[str, str]]] = [
+        ("attention", {}),
+        ("creators", {"role": "director", "media_type": "film", "media_family": "screen"}),
+        ("stats/top", {"group": "work", **everything}),
+        ("stats/top", {"group": "creator", "role": "director", **everything}),
+        *(
+            ("stats/summary", {"period": period, **everything})
+            for period in ("all", "year", "month", "week", "day")
+        ),
+    ]
+    for path, params in requests:
+        response = await client.get(path, params=params)
+        assert response.status_code == 200, (path, params, response.text)
+
+
+async def _items(
+    client: httpx2.AsyncClient, path: str, params: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Every item of a paged list."""
+    items: list[dict[str, Any]] = []
+    cursor: str | None = None
+    while True:
+        response = await client.get(
+            path, params=params if cursor is None else {**params, "cursor": cursor}
+        )
+        assert response.status_code == 200, (path, params, response.text)
+        items += response.json()["items"]
+        cursor = response.json()["next_cursor"]
+        if cursor is None:
+            return items
+
+
 async def smoke(url: str) -> None:
     """Migrate and exercise one isolated provider row, then close the engine."""
     await _check_previous_revision_migration(url)
@@ -289,21 +388,24 @@ async def smoke(url: str) -> None:
             )
             run_id = int(result.scalar_one())
 
+        outcome = RunOutcome(
+            status=RunStatus.FAILED,
+            error_class=ErrorClass.TRANSPORT,
+            error_message="postgres smoke retry",
+        )
         await release(
             engine,
             "fixture",
-            status=ProviderStatus.DEGRADED,
-            next_run_at=NOW + timedelta(minutes=1),
-            retry_step=1,
-            consecutive_failures=1,
+            RetryDecision(
+                next_run_at=NOW + timedelta(minutes=1),
+                retry_step=1,
+                consecutive_failures=1,
+                status=ProviderStatus.DEGRADED,
+                error_class=ErrorClass.TRANSPORT,
+                lineage_id=uuid.uuid4(),
+            ),
             now=NOW,
-            run_id=run_id,
-            run_status=RunStatus.FAILED,
-            items_seen=1,
-            items_written=0,
-            items_failed=1,
-            error_class=ErrorClass.TRANSPORT,
-            error_message="postgres smoke retry",
+            result=RunResult(run_id, outcome, seen=1, failed=1),
         )
 
         smoke_context = WriteContext(
@@ -377,7 +479,11 @@ async def smoke(url: str) -> None:
                 new_name="Corrected Postgres Artist",
                 now=NOW,
             )
-            resynced = await write_batches(conn, smoke_context, [smoke_record])
+            unchanged = await write_batches(conn, smoke_context, [smoke_record])
+            assert (unchanged.written, unchanged.unchanged) == (0, 1), "unchanged record rewritten"
+            raw, batch = smoke_record
+            changed = raw.model_copy(update={"payload": {**raw.payload, "changed": True}})
+            resynced = await write_batches(conn, smoke_context, [(changed, batch)])
             if resynced.written != 1 or resynced.failed != 0:
                 failures = await conn.execute(
                     select(ingest_failures.c.error).where(
@@ -536,6 +642,9 @@ async def smoke(url: str) -> None:
             assert provider.status == str(ProviderStatus.DEGRADED)
             assert provider.next_run_at is not None
             assert await conn.scalar(select(works.c.title).where(works.c.title == "Postgres Smoke"))
+        async with _operator_client(url) as client:
+            await _check_browsing(client)
+            await _check_provider_actions(client)
     finally:
         await engine.dispose()
 

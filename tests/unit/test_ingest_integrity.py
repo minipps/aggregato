@@ -5,27 +5,26 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aggregato.db.schema import (
+    ingest_failures,
     metadata,
     provider_items,
     sync_runs,
 )
 from aggregato.db.search import sync_create_search_index
-from aggregato.domain.enums import IngestStage, MediaType
-from aggregato.domain.models import NormalizedBatch, NormalizedWork, RawRecord
+from aggregato.domain.enums import IngestStage
+from aggregato.domain.models import RawRecord
 from aggregato.ingest import normalize_replay
 from aggregato.ingest.failures import (
     capture_failure,
-    replay_failure,
-    unresolved_failures,
 )
 from aggregato.sync.protocol import FailureMessage, decode, encode
 from tests.unit._sync_connection import SyncConnectionAdapter
@@ -83,71 +82,9 @@ async def test_failure_envelope_persists_the_wire_identity_verbatim(
         native_id=decoded.native_id,
     )
 
-    [failure] = await unresolved_failures(conn)
+    [failure] = (await conn.execute(select(ingest_failures))).all()
     assert failure.native_id == native_id
     assert failure.raw_payload == payload
-
-
-async def test_replay_uses_captured_identity_instead_of_payload_keys(
-    conn: SyncConnectionAdapter,
-) -> None:
-    await capture_failure(
-        conn,
-        provider_id="test",
-        sync_run_id=1,
-        stage=IngestStage.NORMALIZE,
-        error="bad record",
-        native_id="captured-native-id",
-        raw_payload={"id": "wrong-payload-id", "nested": {"id": "also-wrong"}},
-        now=NOW,
-    )
-    [failure] = await unresolved_failures(conn)
-    observed: list[str] = []
-
-    def normalize(raw: RawRecord) -> NormalizedBatch:
-        observed.append(raw.native_id)
-        return NormalizedBatch(work=NormalizedWork(media_type=MediaType.FILM, title="Recovered"))
-
-    async def write(raw: RawRecord, _batch: NormalizedBatch) -> None:
-        observed.append(raw.native_id)
-
-    assert await replay_failure(
-        conn,
-        failure=failure,
-        normalize=normalize,
-        write=write,
-        now=NOW + timedelta(minutes=1),
-    )
-    assert observed == ["captured-native-id", "captured-native-id"]
-
-
-async def test_unidentified_failure_is_not_replayed_with_a_synthetic_id(
-    conn: SyncConnectionAdapter,
-) -> None:
-    await capture_failure(
-        conn,
-        provider_id="test",
-        sync_run_id=1,
-        stage=IngestStage.NORMALIZE,
-        error="legacy failure",
-        raw_payload={"id": "must-not-be-used"},
-        now=NOW,
-    )
-    [failure] = await unresolved_failures(conn)
-
-    def normalize(_raw: RawRecord) -> NormalizedBatch:
-        raise AssertionError("an unidentified failure must not reach the provider normalizer")
-
-    async def write(_raw: RawRecord, _batch: NormalizedBatch) -> None:
-        raise AssertionError("an unidentified failure must not reach the writer")
-
-    assert not await replay_failure(
-        conn,
-        failure=failure,
-        normalize=normalize,
-        write=write,
-        now=NOW,
-    )
 
 
 def _patch_transaction(monkeypatch: pytest.MonkeyPatch, conn: SyncConnectionAdapter) -> AsyncEngine:

@@ -101,7 +101,7 @@ works = Table(
     Column("created_at", TIMESTAMP, nullable=False),
     Column("updated_at", TIMESTAMP, nullable=False),
     check_constraint("media_type", MediaType),
-    # The name-matching lookup : media type scopes it, sort_title selects,
+    # The name-matching lookup: media type scopes it, sort_title selects,
     # release_year disambiguates.
     Index(
         "ix_works_media_type_sort_title_release_year", "media_type", "sort_title", "release_year"
@@ -139,18 +139,22 @@ provider_items = Table(
     Column("native_id", Text, nullable=False),
     Column("work_id", UUID_PK, ForeignKey("works.id", ondelete="SET NULL")),
     Column("title_as_given", Text, nullable=False),
-    # Verbatim. This is the replay source : because normalize is pure, a corrected plugin
+    # Verbatim. This is the replay source: because normalize is pure, a corrected plugin
     # re-derives everything from here with no network.
     Column("raw_payload", JSON_COL, nullable=False),
     Column("schema_version", Integer, nullable=False),
     Column("first_seen_at", TIMESTAMP, nullable=False),
     Column("last_seen_at", TIMESTAMP, nullable=False),
+    # The record these facts were written from. NULL: write them again, even if it did not change.
+    Column("written_hash", String(64)),
     # The idempotency key. A resync writes nothing new because of this one constraint.
     UniqueConstraint("provider_id", "native_id", name="uq_provider_items_provider_id_native_id"),
     # Selects retained payloads that need normalization replay.
     Index("ix_provider_items_provider_id_schema_version", "provider_id", "schema_version"),
     Index("ix_provider_items_work_id", "work_id"),
 )
+
+_LIVE_WHOLE_WORK = text("deleted_at IS NULL AND subject_ref IS NULL")
 
 entries = Table(
     "entries",
@@ -216,25 +220,29 @@ entries = Table(
     # The default keyset order. id breaks ties so the order is total, and no row
     # is skipped or repeated when timestamps collide — which they will, in bulk-imported history.
     Index("ix_entries_logged_at_id", text("logged_at DESC"), text("id DESC")),
-    Index("ix_entries_work_id", "work_id"),
+    # A work's own history, its latest entry, and the search for the same event from another
+    # provider, which would otherwise read every entry of an often-played track.
+    Index("ix_entries_work_id_logged_at", "work_id", "logged_at"),
     Index("ix_entries_provider_id", "provider_id"),
     Index("ix_entries_provider_item_id", "provider_item_id"),
     Index("ix_entries_ingested_at_id", text("ingested_at DESC"), text("id DESC")),
     # The common log path excludes tombstones and sub-units before applying either keyset sort.
-    # These composite indexes keep that predicate and each permitted entry sort on one index walk.
+    # These keep that predicate and each permitted entry sort on one index walk. The predicate is
+    # the indexes' own condition, not leading columns: SQLite would take those for the best match
+    # of any query over live entries, and read the whole archive to count one work's.
     Index(
         "ix_entries_active_logged_at_id",
-        "deleted_at",
-        "subject_ref",
         text("logged_at DESC"),
         text("id DESC"),
+        sqlite_where=_LIVE_WHOLE_WORK,
+        postgresql_where=_LIVE_WHOLE_WORK,
     ),
     Index(
         "ix_entries_active_ingested_at_id",
-        "deleted_at",
-        "subject_ref",
         text("ingested_at DESC"),
         text("id DESC"),
+        sqlite_where=_LIVE_WHOLE_WORK,
+        postgresql_where=_LIVE_WHOLE_WORK,
     ),
 )
 
@@ -288,9 +296,10 @@ opinions = Table(
     # ``opinion_facts`` groups a live provider item before entries can sort by its score.
     Index(
         "ix_opinions_active_provider_item_rating",
-        "deleted_at",
         "provider_item_id",
         text("rating_normalized DESC"),
+        sqlite_where=text("deleted_at IS NULL"),
+        postgresql_where=text("deleted_at IS NULL"),
     ),
 )
 
@@ -402,7 +411,7 @@ resolution_queue = Table(
     Column("provider_id", String(64), nullable=False),
     Column("payload_ref", AUTO_FK, ForeignKey("provider_items.id", ondelete="CASCADE")),
     # Ranked candidates, each carrying **the reason it was proposed** — shown in the UI, because a
-    # candidate list without reasons is not a decision an operator can make ( scenario 1).
+    # candidate list without reasons is not a decision an operator can make.
     Column("candidates", JSON_COL, nullable=False, server_default=text("'[]'")),
     Column("proposed", JSON_COL, nullable=False, server_default=text("'{}'")),
     Column("created_at", TIMESTAMP, nullable=False),
@@ -428,7 +437,7 @@ merge_log = Table(
     Column("moved_credit_ids", JSON_COL),
     Column("performed_at", TIMESTAMP, nullable=False),
     Column("undone_at", TIMESTAMP),
-    # The pre-operation row state. This is what makes undo possible  without event-sourcing
+    # The pre-operation row state. This is what makes undo possible without event-sourcing
     # the whole database.
     Column("snapshot", JSON_COL, nullable=False),
     check_constraint("subject", ResolutionSubject),
@@ -560,6 +569,7 @@ sync_runs = Table(
     check_constraint("phase", RunPhase),
     check_constraint("error_class", ErrorClass),
     Index("ix_sync_runs_provider_id_started_at", "provider_id", text("started_at DESC")),
+    Index("ix_sync_runs_started_at_id", text("started_at DESC"), text("id DESC")),
     Index("ix_sync_runs_lineage_id", "lineage_id"),
 )
 
