@@ -1,8 +1,26 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { RouterView } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 
-import { loadSession, readonlyAccess } from '@/api/session'
+import { loadSession, readonlyAccess, sessionInfo, signOut } from '@/api/session'
+
+const route = useRoute()
+const router = useRouter()
+const signingOut = ref(false)
+const signOutFailed = ref(false)
+
+async function leave(): Promise<void> {
+  signingOut.value = true
+  signOutFailed.value = false
+  try {
+    await signOut()
+    await router.push({ name: 'login' })
+  } catch {
+    signOutFailed.value = true
+  } finally {
+    signingOut.value = false
+  }
+}
 
 // Once per page load: which credential this browser holds decides whether any write control is
 // rendered at all. Views read the flag; nothing else has to thread it through.
@@ -35,17 +53,29 @@ onMounted(() => void loadSession())
         <li><RouterLink :to="{ name: 'settings' }">Settings</RouterLink></li>
       </ul>
       <!-- Said once, in the header, rather than as an explanation next to every missing button. -->
-      <p v-if="readonlyAccess !== false" class="readonly-badge badge badge--warn">
-        {{ readonlyAccess === true ? 'Read-only access' : 'Checking access…' }}
-      </p>
+      <div class="session">
+        <p v-if="readonlyAccess !== false && route.name !== 'login'" class="badge badge--warn">
+          {{ readonlyAccess === true ? 'Read-only access' : 'Checking access…' }}
+        </p>
+        <p v-if="signOutFailed" class="badge badge--warn" role="alert">Could not sign out. Try again.</p>
+        <button v-if="sessionInfo?.via === 'cookie'" type="button" class="link-button" :disabled="signingOut" @click="leave">
+          Sign out
+        </button>
+      </div>
     </nav>
   </header>
   <main id="main-content" tabindex="-1"><RouterView /></main>
 </template>
 
 <style scoped>
-.readonly-badge {
-  margin: 0;
+.session {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   margin-left: auto;
+}
+
+.session p {
+  margin: 0;
 }
 </style>

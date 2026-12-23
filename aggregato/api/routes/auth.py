@@ -1,4 +1,4 @@
-"""``/auth/session`` — exchange a token for a browser session, and describe it.
+"""``/auth/session`` — exchange a token for a browser session, describe it, and end it.
 
 The token itself must never reach page source or a URL, so the SPA calls this once with
 the operator's token and works from cookies afterwards. With public read-only access enabled,
@@ -21,6 +21,7 @@ from aggregato.api.deps import (
     issue_session,
     require_auth,
     require_bearer,
+    revoke_session,
 )
 
 router = APIRouter(tags=["operations"])
@@ -82,3 +83,22 @@ async def read_session(ctx: Annotated[AuthContext, Depends(require_auth)]) -> Se
     Failure modes: 401 problem+json without credentials unless public read-only access is enabled.
     """
     return SessionView(via=ctx.via, readonly=ctx.readonly)
+
+
+@router.delete("/auth/session", status_code=204)
+async def delete_session(
+    request: Request, response: Response, ctx: Annotated[AuthContext, Depends(require_auth)]
+) -> Response:
+    """Sign out: end the session on the server and clear both cookies.
+
+    A bearer request has no session to end and succeeds without effect.
+
+    Failure modes: 401 problem+json when the session has already ended, 403 without the CSRF header
+    that every cookie-authenticated write needs.
+    """
+    if ctx.session_id is not None:
+        await revoke_session(request, ctx.session_id)
+    for name in (SESSION_COOKIE, CSRF_COOKIE):
+        response.delete_cookie(name, path="/")
+    response.status_code = 204
+    return response

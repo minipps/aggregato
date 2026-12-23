@@ -82,6 +82,16 @@ paths:
           headers:
             Set-Cookie: { schema: { type: string } }
         "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [operations]
+      summary: Sign out
+      description: Ends the session on the server, so a copied cookie stops working too, and clears
+        both cookies. A bearer request has no session to end and succeeds without effect.
+      responses:
+        "204": { description: Session ended; cookies cleared }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
     get:
       tags: [operations]
       summary: Describe the current credential

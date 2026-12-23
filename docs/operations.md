@@ -153,6 +153,18 @@ store those responses and serve them to anyone requesting the same URL, without 
 `starts_with(http.request.uri.path, "/api/")` for the instance's hostname, set it to *Bypass cache*,
 and order it after any rule that caches the host. Purge the hostname after adding it.
 
+## Behind a reverse proxy
+
+The frontend container passes the client's address and scheme to the API. The API uses the address to
+limit wrong tokens (20 a minute for each client; signed-in browsers are never limited) and the scheme
+to mark cookies `Secure`. A reverse proxy in front must send `X-Forwarded-For` and
+`X-Forwarded-Proto`, as Caddy, Traefik, and Cloudflare Tunnel do by default. It must connect from a
+private address, which a proxy on the same host or Docker network does.
+
+`docker/compose.yml` makes the API trust the frontend container through
+`AGGREGATO_FORWARDED_ALLOW_IPS`. With an older copy of that file, or your own, set it to the range of
+the Docker network. Otherwise all clients share one limit.
+
 ## Provider configuration in Docker
 
 The normal Compose stack has two long-lived containers: `aggregato` runs the API and scheduler, and

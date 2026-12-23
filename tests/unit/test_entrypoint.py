@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import yaml
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 
 def test_container_entrypoint_explicitly_scopes_forwarded_headers() -> None:
@@ -12,6 +14,18 @@ def test_container_entrypoint_explicitly_scopes_forwarded_headers() -> None:
     assert "--proxy-headers" in entrypoint
     assert "--loop asyncio" in entrypoint
     assert '--forwarded-allow-ips "${AGGREGATO_FORWARDED_ALLOW_IPS:-127.0.0.1}"' in entrypoint
+
+
+def test_compose_trusts_its_own_frontend_to_name_the_client() -> None:
+    """Otherwise every client is the frontend container, and they share one failed-login limit."""
+    root = Path(__file__).parents[2]
+    compose = yaml.safe_load((root / "docker" / "compose.yml").read_text(encoding="utf-8"))
+    setting = compose["services"]["aggregato"]["environment"]["AGGREGATO_FORWARDED_ALLOW_IPS"]
+    trusted = setting.removeprefix("${AGGREGATO_FORWARDED_ALLOW_IPS:-").removesuffix("}")
+
+    hosts = ProxyHeadersMiddleware(AsyncMock(), trusted_hosts=trusted).trusted_hosts
+    assert "172.18.0.3" in hosts
+    assert "203.0.113.7" not in hosts
 
 
 def test_deployment_examples_expose_quota_and_proxy_settings() -> None:
