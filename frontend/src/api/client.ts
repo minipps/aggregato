@@ -205,6 +205,11 @@ export function login(token: string): Promise<void> {
   return request<void>('POST', LOGIN_PATH, { headers: { Authorization: `Bearer ${token}` } })
 }
 
+/** End this browser's session on the server and drop its cookies. */
+export function logout(): Promise<void> {
+  return request<void>('DELETE', LOGIN_PATH)
+}
+
 /** How this browser is authenticated. The SPA reads `readonly` to hide what it cannot do. */
 export function session(): Promise<Session> {
   return request<Session>('GET', LOGIN_PATH)
