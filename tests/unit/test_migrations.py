@@ -357,7 +357,10 @@ def test_0015_preserves_every_work_related_row_during_the_rebuild(tmp_path: Path
             (*row[:1], "other" if row[1] == "podcast_episode" else row[1], *row[2:])
             for row in before["works"]
         ]
-        assert after_works == expected_works
+        # Later revisions append columns; the rows 0015 rebuilt must keep the ones they had.
+        assert [
+            row[: len(old)] for row, old in zip(after_works, expected_works, strict=True)
+        ] == expected_works
         for statement, table in (
             ("SELECT * FROM external_ids ORDER BY id", "external_ids"),
             ("SELECT * FROM provider_items ORDER BY id", "provider_items"),
@@ -365,7 +368,6 @@ def test_0015_preserves_every_work_related_row_during_the_rebuild(tmp_path: Path
             ("SELECT * FROM opinions ORDER BY id", "opinions"),
             ("SELECT * FROM resolution_queue ORDER BY id", "resolution_queue"),
         ):
-            # Later revisions append columns; the rows 0015 rebuilt must keep the ones they had.
             after = conn.execute(statement).fetchall()
             assert [row[: len(old)] for row, old in zip(after, before[table], strict=True)] == (
                 before[table]
@@ -931,3 +933,59 @@ def test_0022_folds_isbns_into_isbn13_and_queues_cross_work_collisions(tmp_path:
     subject, provider_id, payload_ref, candidates, kind = queue[0]
     assert (subject, provider_id, payload_ref, kind) == ("work", "goodreads", 3, "shared_isbn")
     assert [uuid.UUID(c["id"]).hex for c in json.loads(candidates)] == [hardcover]
+
+
+def test_0023_gives_each_work_to_its_first_item_and_a_merged_one_to_its_own(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0022")
+    shared, merged, kept_apart, orphan = "a" * 32, "b" * 32, "c" * 32, "d" * 32
+    loser = "e" * 32
+    # Item 2 belonged to the retired work, so it is older than the kept work's own item 3.
+    owners = {1: shared, 2: merged, 3: merged, 4: kept_apart, 5: shared}
+    with closing(sqlite3.connect(db)) as conn:
+        for work in (shared, merged, kept_apart, orphan):
+            conn.execute(
+                "INSERT INTO works (id, media_type, title, sort_title, release_year, metadata,"
+                " created_at, updated_at) VALUES (?, 'film', 'Film', 'film', 1999, '{}',"
+                " '2026-01-01', '2026-01-01')",
+                (work,),
+            )
+        for item_id, work in owners.items():
+            conn.execute(
+                "INSERT INTO provider_items (id, provider_id, native_id, work_id, title_as_given,"
+                " raw_payload, schema_version, first_seen_at, last_seen_at) VALUES (?, 'fixture',"
+                " ?, ?, 'Film', '{}', 1, '2026-01-01', '2026-01-01')",
+                (item_id, str(item_id), work),
+            )
+        before_merge = {
+            "provider_items": [
+                {"id": 2, "work_id": str(uuid.UUID(loser))},
+                {"id": 3, "work_id": str(uuid.UUID(merged))},
+            ]
+        }
+        for winner, losers, snapshot in (
+            (merged, [str(uuid.UUID(loser))], before_merge),
+            (kept_apart, [], {"resolution_queue": []}),
+        ):
+            conn.execute(
+                "INSERT INTO merge_log (subject, operation, winner_id, loser_ids, performed_at,"
+                " snapshot) VALUES ('work', 'merge', ?, ?, '2026-01-02', ?)",
+                (winner, json.dumps(losers), json.dumps(snapshot)),
+            )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute(
+            "SELECT id, title, release_year, canonical_item_id FROM works"
+        ).fetchall()
+        items = dict(conn.execute("SELECT id, work_id FROM provider_items").fetchall())
+    assert {row[0]: row[1:] for row in rows} == {
+        shared: ("Film", 1999, 1),
+        merged: ("Film", 1999, 3),
+        kept_apart: ("Film", 1999, 4),
+        orphan: ("Film", 1999, None),
+    }
+    assert items == owners
