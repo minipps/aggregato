@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { dayBounds, loggedDay, utcDay } from '../dates'
+import { dayBounds, fromNow, loggedDay, utcDay } from '../dates'
 
 /** Local time on purpose: "today" is the viewer's. */
 const NOW = new Date(2026, 0, 1, 0, 30)
@@ -42,5 +42,17 @@ describe('the days the API counts by', () => {
     })
     expect(dayBounds('', '2026-01-31')).toEqual({ to: '2026-01-31T23:59:59.999999Z' })
     expect(dayBounds('', '')).toEqual({})
+  })
+})
+
+describe('time from now', () => {
+  it('uses the largest whole unit, in both directions', () => {
+    const now = new Date('2026-05-10T12:00:00Z')
+    const at = (iso: string) => fromNow(iso, now)
+    expect(at('2026-05-10T11:59:30Z')).toBe('now')
+    expect(at('2026-05-10T10:01:00Z')).toBe('1 hour ago')
+    expect(at('2026-05-10T12:45:00Z')).toBe('in 45 minutes')
+    expect(at('2026-05-09T11:00:00Z')).toBe('yesterday')
+    expect(at('2026-04-20T12:00:00Z')).toBe('20 days ago')
   })
 })

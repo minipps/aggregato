@@ -114,8 +114,7 @@ class ListenBrainzConfig(BaseModel):
     )
     token: SecretStr = Field(
         min_length=1,
-        description="ListenBrainz user token, from Settings on the server. Use a ${ENV_VAR} "
-        "reference to keep it out of the config file.",
+        description="ListenBrainz user token, from Settings on the server.",
     )
     base_url: str = Field(
         default=DEFAULT_BASE_URL,

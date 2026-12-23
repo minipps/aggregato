@@ -80,8 +80,7 @@ class HardcoverConfig(BaseModel):
         min_length=1,
         description=(
             "Hardcover API token, from Settings -> Hardcover API on hardcover.app. It needs the "
-            "read:me and read:library scopes. Use a ${ENV_VAR} reference to keep it out of the "
-            "config file."
+            "read:me and read:library scopes."
         ),
         json_schema_extra={"writeOnly": True},
     )

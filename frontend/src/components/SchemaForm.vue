@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 
 import type { JsonSchema } from '@/api/types'
+import { settingLabel } from '@/labels'
 
 const props = withDefaults(defineProps<{
   schema: JsonSchema
@@ -69,8 +70,13 @@ function schemaRequired(name: string): boolean {
   return props.schema.required?.includes(name) === true
 }
 
+/** Where a setting may be left empty, its type and explanation are on the alternative to `null`. */
+function described(field: JsonSchema): JsonSchema {
+  return field.anyOf?.find((option) => option.type !== 'null') ?? field
+}
+
 function scalarType(field: JsonSchema): string | undefined {
-  return field.type ?? field.anyOf?.find((option) => option.type !== 'null')?.type
+  return field.type ?? described(field).type
 }
 
 function inputType(field: JsonSchema): string {
@@ -82,7 +88,7 @@ function inputType(field: JsonSchema): string {
 }
 
 function enumValues(field: JsonSchema): Array<string | number | boolean> | undefined {
-  return field.enum ?? field.anyOf?.find((option) => option.type !== 'null')?.enum
+  return field.enum ?? described(field).enum
 }
 
 function enumIndex(field: JsonSchema, value: string | number | boolean | null | undefined): string {
@@ -117,8 +123,8 @@ function update(name: string, field: JsonSchema, event: Event): void {
     <p v-if="schema.description" class="muted">{{ schema.description }}</p>
     <div v-for="[name, field] in properties" :key="name" class="schema-form__field">
       <label :for="`${idPrefix}-${name}`">
-        {{ field.title ?? name }}
-        <span v-if="schema.required?.includes(name)" aria-label="required">*</span>
+        {{ field.title ?? settingLabel(name) }}
+        <span v-if="!schemaRequired(name)" class="schema-form__optional">optional</span>
       </label>
       <select
         v-if="enumValues(field)"
@@ -160,6 +166,7 @@ function update(name: string, field: JsonSchema, event: Event): void {
         :required="schemaRequired(name) && !acceptsNull(field) && !isSaved(name)"
         :placeholder="isSaved(name) ? 'Saved. Leave blank to keep it.' : undefined"
         :autocomplete="field.writeOnly ? 'off' : undefined"
+        :aria-describedby="`${idPrefix}-${name}-help`"
         @input="update(name, field, $event)"
       >
       <label v-if="isSaved(name) && !schemaRequired(name)" class="schema-form__remove">
@@ -171,17 +178,39 @@ function update(name: string, field: JsonSchema, event: Event): void {
         >
         Remove the saved value
       </label>
-      <p v-if="field.description" class="muted">{{ field.description }}</p>
+      <p v-if="field.description ?? described(field).description" :id="`${idPrefix}-${name}-help`" class="schema-form__help">
+        {{ field.description ?? described(field).description }}
+      </p>
     </div>
-    <p v-if="properties.length === 0" class="muted">This provider does not declare configuration fields.</p>
+    <p v-if="properties.length === 0" class="muted">There is nothing to set.</p>
     <slot />
   </form>
 </template>
 
 <style scoped>
-.schema-form { display: grid; gap: var(--space-3); }
-.schema-form p { margin: 0; }
-.schema-form__field { display: grid; gap: var(--space-1); }
-.schema-form__field > label:not(.schema-form__remove) { font-weight: 600; }
-.schema-form input:not([type='checkbox']), .schema-form select { max-width: 32rem; padding: var(--space-2); }
+.schema-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.schema-form__field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.schema-form__field > label:not(.schema-form__remove) {
+  font-weight: 600;
+}
+
+.schema-form__optional,
+.schema-form__help {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.schema-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 </style>

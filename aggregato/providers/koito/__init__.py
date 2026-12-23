@@ -99,8 +99,8 @@ class KoitoConfig(BaseModel):
     )
     api_key: SecretStr = Field(
         min_length=1,
-        description="Koito API key, from Settings -> API keys on the server. Use a ${ENV_VAR} "
-        "reference to keep it out of the config file. Required whenever Koito's login gate is on.",
+        description="Koito API key, from Settings -> API keys on the server. Required whenever "
+        "Koito's login gate is on.",
     )
 
     @field_validator("base_url")

@@ -85,10 +85,7 @@ class SpotifyConfig(BaseModel):
     )
     client_secret: SecretStr = Field(
         min_length=1,
-        description=(
-            "Spotify app client secret. Use a ${ENV_VAR} reference to keep it out of the config "
-            "file."
-        ),
+        description="Client secret from the same app.",
         json_schema_extra={"writeOnly": True},
     )
     refresh_token: SecretStr = Field(
@@ -96,8 +93,7 @@ class SpotifyConfig(BaseModel):
         description=(
             "Refresh token authorized with the user-read-recently-played scope. Spotify refresh "
             "tokens expire after six months; reauthorize when one expires. Development Mode also "
-            "requires a Premium app owner and an allowlisted account. Use a ${ENV_VAR} reference "
-            "to keep it out of the config file."
+            "requires a Premium app owner and an allowlisted account."
         ),
         json_schema_extra={"writeOnly": True},
     )

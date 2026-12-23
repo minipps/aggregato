@@ -35,6 +35,19 @@ export function dayBounds(from: string, to: string): { from?: string; to?: strin
   }
 }
 
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['day', DAY_MS],
+  ['hour', 60 * 60 * 1000],
+  ['minute', 60 * 1000],
+]
+
+/** "2 hours ago", "in 5 minutes", or "now" within the same minute. */
+export function fromNow(at: string, now = new Date()): string {
+  const distance = new Date(at).getTime() - now.getTime()
+  const [unit, length] = UNITS.find(([, size]) => Math.abs(distance) >= size) ?? ['second', Infinity]
+  return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.trunc(distance / length), unit)
+}
+
 /**
  * An exact time is a moment, so it falls on a day of the viewer's own calendar. Anything less exact
  * is a date the platform wrote down, and keeps it whatever the viewer's time zone.

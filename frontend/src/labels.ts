@@ -8,6 +8,7 @@ import type {
   MediaType,
   ProviderCapability,
   ProviderStatus,
+  RunPhase,
   RunStatus,
   SubjectRef,
   SyncRun,
@@ -57,6 +58,17 @@ export const RUN_STATUSES: Record<RunStatus, string> = {
   success: 'Succeeded',
   partial: 'Partly done',
   failed: 'Failed',
+}
+
+export const RUN_PHASES: Record<RunPhase, string> = {
+  starting: 'Starting',
+  checking: 'Checking the connection',
+  replaying: 'Reading kept records again',
+  fetching: 'Fetching records',
+  ingesting: 'Writing to the archive',
+  finalizing: 'Finishing',
+  finished: 'Finished',
+  failed: 'Stopped with an error',
 }
 
 export const RUN_MODES: Record<SyncRun['mode'], string> = {
@@ -117,6 +129,18 @@ const WORD_BREAK = /_/g
 export function sentence(value: string): string {
   const words = value.replace(WORD_BREAK, ' ')
   return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+const ACRONYMS: Record<string, string> = { api: 'API', id: 'ID', rss: 'RSS', url: 'URL' }
+
+/** `profile_url` → "Profile URL", for a setting whose provider gave it no title. */
+export function settingLabel(name: string): string {
+  return sentence(name).split(' ').map((word) => ACRONYMS[word.toLowerCase()] ?? word).join(' ')
+}
+
+/** "films, TV, and books", in the reader's own language. */
+export function listed(items: string[]): string {
+  return new Intl.ListFormat(undefined, { type: 'conjunction' }).format(items)
 }
 
 /** "1 record", "2 records". */

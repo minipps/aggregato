@@ -1,25 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { RunPhase, SyncRun } from '@/api/types'
+import type { SyncRun } from '@/api/types'
 import { providerName } from '@/api/providerNames'
-import { RUN_STATUSES } from '@/labels'
+import { RUN_PHASES, RUN_STATUSES } from '@/labels'
 import LoggedAt from './LoggedAt.vue'
 
 const props = defineProps<{ run: SyncRun }>()
 
-const PHASE_LABELS: Record<RunPhase, string> = {
-  starting: 'Starting',
-  checking: 'Checking credentials',
-  replaying: 'Replaying retained payloads',
-  fetching: 'Fetching records',
-  ingesting: 'Writing to the archive',
-  finalizing: 'Finishing sync',
-  finished: 'Finished',
-  failed: 'Stopped with an error',
-}
-
-const phaseLabel = computed(() => PHASE_LABELS[props.run.phase] ?? props.run.phase)
 const percent = computed(() => props.run.progress_percent ?? null)
 const summary = computed(() => {
   if (percent.value !== null) return `${percent.value}% · ${props.run.items_seen} of ${props.run.progress_total} records`
@@ -30,7 +18,7 @@ const summary = computed(() => {
 <template>
   <section class="sync-progress" aria-live="polite" :aria-label="`${providerName(run.provider_id)} sync progress`">
     <div class="sync-progress__head">
-      <strong>{{ phaseLabel }}</strong>
+      <strong>{{ RUN_PHASES[run.phase] }}</strong>
       <span class="badge badge--accent badge--dot">{{ RUN_STATUSES[run.status] }}</span>
     </div>
     <progress v-if="percent !== null" :value="percent" max="100">{{ percent }}%</progress>

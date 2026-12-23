@@ -4,12 +4,13 @@
  *
  * On a phone both live behind one Menu button.
  */
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { attention, attentionTotal } from '@/api/attention'
 import { readonlyAccess, sessionInfo, signOut } from '@/api/session'
 import AppIcon from '@/components/AppIcon.vue'
+import { useOutside } from './outside'
 
 const PAGES = [
   { name: 'home', label: 'Home' },
@@ -60,10 +61,6 @@ function dismiss(): void {
   opener?.focus()
 }
 
-function closeFromOutside(event: Event): void {
-  if (!header.value?.contains(event.target as Node)) close()
-}
-
 async function leave(): Promise<void> {
   signingOut.value = true
   signOutFailed.value = false
@@ -78,14 +75,7 @@ async function leave(): Promise<void> {
 }
 
 watch(() => route.path, close)
-onMounted(() => {
-  document.addEventListener('pointerdown', closeFromOutside)
-  document.addEventListener('focusin', closeFromOutside)
-})
-onUnmounted(() => {
-  document.removeEventListener('pointerdown', closeFromOutside)
-  document.removeEventListener('focusin', closeFromOutside)
-})
+useOutside(header, close)
 </script>
 
 <template>
