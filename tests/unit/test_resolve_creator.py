@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.db.schema import (
     creator_aliases,
@@ -29,7 +27,6 @@ from aggregato.domain.models import (
 from aggregato.ingest.resolve_creator import CreatorResolutionMemo, resolve_creators
 from aggregato.ingest.resolve_queue import (
     queue_cross_family_creator_suggestions,
-    supersede_stale_open_items,
 )
 from aggregato.ingest.titles import normalize_title
 from tests.unit._sync_connection import SyncConnectionAdapter
@@ -187,50 +184,53 @@ async def test_repeated_credit_in_one_batch_creates_one_creator(
     assert (await conn.execute(creators.select())).fetchall().__len__() == 1
 
 
-async def test_full_refresh_supersedes_only_older_open_items(
+async def _suggest(conn: SyncConnectionAdapter, item_id: int | None, family: MediaFamily) -> None:
+    """Ingest one more credit for the same name, as a new play or a new film would."""
+    resolutions = await resolve_creators(conn, batch(), family, source="test", now=NOW)
+    await queue_cross_family_creator_suggestions(
+        conn,
+        provider_id="test",
+        provider_item_id=item_id,
+        batch=batch(),
+        resolutions=resolutions,
+        family=family,
+        now=NOW,
+    )
+
+
+async def test_one_name_in_two_families_is_asked_about_once(conn: SyncConnectionAdapter) -> None:
+    """Every play is a new provider item, so asking per item would fill the queue."""
+    await add_creator(conn, "Alex Example", MediaFamily.PRINT)
+    for item_id in (1, 2, 3):
+        await _suggest(conn, item_id, MediaFamily.SCREEN)
+    # The other side of the pair is the same question.
+    await _suggest(conn, 4, MediaFamily.PRINT)
+
+    assert len((await conn.execute(resolution_queue.select())).fetchall()) == 1
+
+
+@pytest.mark.parametrize("decision", ["ignored", "created"])
+async def test_an_answered_suggestion_is_not_asked_again(
+    conn: SyncConnectionAdapter, decision: str
+) -> None:
+    await add_creator(conn, "Alex Example", MediaFamily.PRINT)
+    await _suggest(conn, 1, MediaFamily.SCREEN)
+    await conn.execute(resolution_queue.update().values(decided_at=NOW, decision=decision))
+
+    await _suggest(conn, 1, MediaFamily.SCREEN)
+    await _suggest(conn, 2, MediaFamily.SCREEN)
+
+    assert len((await conn.execute(resolution_queue.select())).fetchall()) == 1
+
+
+async def test_a_new_candidate_is_asked_about_without_repeating_the_old_one(
     conn: SyncConnectionAdapter,
 ) -> None:
-    """A current full refresh replaces stale suggestions without erasing audit history."""
-    refreshed_at = NOW + timedelta(days=1)
-    await conn.execute(
-        resolution_queue.insert(),
-        [
-            {
-                "id": 1,
-                "subject": "creator",
-                "provider_id": "fixture",
-                "candidates": [],
-                "proposed": {},
-                "created_at": NOW,
-            },
-            {
-                "id": 2,
-                "subject": "creator",
-                "provider_id": "fixture",
-                "candidates": [],
-                "proposed": {},
-                "created_at": refreshed_at,
-            },
-            {
-                "id": 3,
-                "subject": "creator",
-                "provider_id": "other",
-                "candidates": [],
-                "proposed": {},
-                "created_at": NOW,
-            },
-        ],
-    )
+    await add_creator(conn, "Alex Example", MediaFamily.PRINT)
+    await _suggest(conn, 1, MediaFamily.SCREEN)
+    gaming = await add_creator(conn, "Alex Example", MediaFamily.INTERACTIVE)
 
-    await supersede_stale_open_items(
-        cast(AsyncConnection, conn),
-        provider_id="fixture",
-        refreshed_at=refreshed_at,
-        now=refreshed_at,
-    )
+    await _suggest(conn, 1, MediaFamily.SCREEN)
 
-    rows = {row.id: row for row in await conn.execute(resolution_queue.select())}
-    assert rows[1].decision == "ignored"
-    assert rows[1].decided_at == refreshed_at.replace(tzinfo=None)
-    assert rows[2].decided_at is None
-    assert rows[3].decided_at is None
+    rows = (await conn.execute(resolution_queue.select())).fetchall()
+    assert [[item["id"] for item in row.candidates] for row in rows][1:] == [[str(gaming)]]

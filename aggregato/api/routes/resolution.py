@@ -20,6 +20,7 @@ from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction
 from aggregato.db.schema import merge_log, provider_items, resolution_queue
 from aggregato.domain.enums import ResolutionDecision, ResolutionSubject
+from aggregato.ingest.identity import follow_merges, merge_successors
 from aggregato.ingest.merge import merge_creators, merge_works
 
 router = APIRouter(tags=["identity"])
@@ -102,10 +103,13 @@ async def decide(request: Request, id: int, body: DecisionRequest) -> MergeLogEn
         # as the merge service does for its own snapshots.
         queue_snapshot = {"resolution_queue": [jsonable_encoder(dict(item._mapping))]}
         try:
-            source_id = await _live_identity(conn, item.subject, await _source_id(conn, item))
+            # A queued candidate may have been merged away since; the decision applies to whatever
+            # it became.
+            successors = await merge_successors(conn, ResolutionSubject(item.subject))
+            source_id = follow_merges(await _source_id(conn, item), successors)
             if body.decision == ResolutionDecision.LINKED:
                 assert body.target_id is not None
-                target_id = await _live_identity(conn, item.subject, body.target_id)
+                target_id = follow_merges(body.target_id, successors)
                 log = (
                     await (
                         merge_works(conn, winner_id=target_id, loser_ids=[source_id], now=now)
@@ -161,25 +165,6 @@ async def _source_id(conn: Any, item: Any) -> uuid.UUID:
     if value is None:
         raise ValueError("resolution item has no proposed work")
     return cast(uuid.UUID, value)
-
-
-async def _live_identity(conn: Any, subject: str, identity_id: uuid.UUID) -> uuid.UUID:
-    """Follow active merge-log successors so queued historical candidates remain actionable."""
-    rows = await conn.execute(
-        select(merge_log.c.winner_id, merge_log.c.loser_ids).where(
-            merge_log.c.subject == subject,
-            merge_log.c.operation == "merge",
-            merge_log.c.undone_at.is_(None),
-        )
-    )
-    successors = {
-        uuid.UUID(str(loser_id)): row.winner_id for row in rows for loser_id in row.loser_ids
-    }
-    seen: set[uuid.UUID] = set()
-    while identity_id in successors and identity_id not in seen:
-        seen.add(identity_id)
-        identity_id = successors[identity_id]
-    return identity_id
 
 
 async def _queue_decision_log(
