@@ -43,7 +43,10 @@ const sorted = computed(() =>
 const busy = ref('')
 const notice = ref<{ id: string; text: string } | undefined>(undefined)
 const failure = ref<{ id: string; problem: Problem } | undefined>(undefined)
-const importFile = ref<File | undefined>(undefined)
+/** One chosen export per card, so a file picked for one provider cannot go to another. */
+const importFiles = ref<Record<string, File | undefined>>({})
+/** Bumped after an upload to replace the file input, which otherwise keeps showing the old name. */
+const importRounds = ref<Record<string, number>>({})
 const configSchemas = ref<Record<string, JsonSchema | undefined>>({})
 const configSchemaFailure = ref<{ id: string; problem: Problem } | undefined>(undefined)
 type ConfigValues = Record<string, string | number | boolean | null>
@@ -180,17 +183,25 @@ function showLatestRun(id: string): Promise<void> {
   })
 }
 
-function chooseImport(event: Event): void {
-  importFile.value = (event.target as HTMLInputElement).files?.[0]
+function chooseImport(id: string, event: Event): void {
+  importFiles.value[id] = (event.target as HTMLInputElement).files?.[0]
 }
 
 function importExport(id: string): Promise<void> {
   return act(id, 'Uploading export', async () => {
-    if (!importFile.value) throw new Error('Choose an export file first.')
-    await importProviderFile(id, importFile.value)
-    importFile.value = undefined
+    const file = importFiles.value[id]
+    if (!file) throw new Error('Choose an export file first.')
+    await importProviderFile(id, file)
+    importFiles.value[id] = undefined
+    importRounds.value[id] = (importRounds.value[id] ?? 0) + 1
     return 'Export uploaded; import queued.'
   })
+}
+
+/** What the form starts from: the settings the API is able to show. */
+function savedValues(id: string): ConfigValues {
+  const provider = list.data.value?.find((item) => item.id === id)
+  return { ...provider?.current_settings } as ConfigValues
 }
 
 async function showConfigSchema(id: string): Promise<void> {
@@ -203,7 +214,7 @@ async function showConfigSchema(id: string): Promise<void> {
   busy.value = id
   try {
     configSchemas.value = { ...configSchemas.value, [id]: await providerConfigSchema(id) }
-    configValues.value = { ...configValues.value, [id]: {} }
+    configValues.value = { ...configValues.value, [id]: savedValues(id) }
   } catch (caught) {
     configSchemaFailure.value = { id, problem: toProblem(caught) }
   } finally {
@@ -213,8 +224,16 @@ async function showConfigSchema(id: string): Promise<void> {
 
 function saveConfiguration(id: string): Promise<void> {
   return act(id, 'Saving configuration', async () => {
-    await updateProviderConfig(id, configValues.value[id] ?? {})
+    const required = configSchemas.value[id]?.required ?? []
+    // Emptying an optional field means "use the default", which the API spells as null.
+    const changes = Object.fromEntries(
+      Object.entries(configValues.value[id] ?? {}).map(
+        ([name, value]) => [name, value === '' && !required.includes(name) ? null : value],
+      ),
+    )
+    await updateProviderConfig(id, changes)
     await list.reload()
+    configValues.value = { ...configValues.value, [id]: savedValues(id) }
     return 'Configuration saved. An enabled provider with a suspended schedule may resume automatically.'
   })
 }
@@ -438,6 +457,8 @@ onUnmounted(() => {
           <SchemaForm
             v-model="configValues[provider.id]"
             :schema="configSchemas[provider.id]!"
+            :saved="provider.saved_secret_settings"
+            :id-prefix="`config-${provider.id}`"
             :disabled="busy !== '' || readonlyAccess !== false || Boolean(provider.file_pinned_settings?.length)"
             @submit="saveConfiguration(provider.id)"
           >
@@ -452,8 +473,8 @@ onUnmounted(() => {
           </p>
           <template v-else>
             <p class="muted">
-              Existing values, including credentials, are never shown. Complete required fields to
-              replace the saved configuration.
+              Saved credentials are never shown. Leave one blank to keep it, or type a new value to
+              replace it.
             </p>
           </template>
         </section>
@@ -466,14 +487,15 @@ onUnmounted(() => {
           <label :for="`import-${provider.id}`">Import personal export</label>
           <input
             :id="`import-${provider.id}`"
+            :key="importRounds[provider.id] ?? 0"
             type="file"
             accept=".csv,.rss,.xml,text/csv,application/rss+xml,application/xml,text/xml"
             :disabled="busy !== '' || !provider.enabled"
-            @change="chooseImport"
+            @change="chooseImport(provider.id, $event)"
           >
           <button
             type="button"
-            :disabled="busy !== '' || !provider.enabled || !importFile"
+            :disabled="busy !== '' || !provider.enabled || !importFiles[provider.id]"
             @click="importExport(provider.id)"
           >
             Upload and import

@@ -446,11 +446,34 @@ paths:
   /providers/{id}/config:
     put:
       tags: [providers]
-      summary: Validate and persist provider configuration
+      summary: Replace a provider's whole configuration
       description: >-
+        A setting missing from the body is forgotten, credentials included; use PATCH to keep it.
         Settings remain local; only the safe settings projection is returned. Configuration cannot
         change during a sync (409). Saving does not enable a provider. For an enabled provider whose
         schedule was suspended, a valid configuration change sets an explicit due timestamp.
+      parameters:
+        - $ref: "#/components/parameters/providerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Provider configuration saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [providers]
+      summary: Change some provider settings and keep the rest
+      description: >-
+        JSON Merge Patch over the stored settings: a setting missing from the body keeps its stored
+        value, and null removes one, returning it to the provider's default. The merged result is
+        validated as a whole. Otherwise identical to PUT, including the 409 during a sync.
       parameters:
         - $ref: "#/components/parameters/providerId"
       requestBody:
@@ -1066,6 +1089,10 @@ components:
           type: object
           additionalProperties: true
           description: Configured values safe to display; passwords, API keys, and other write-only settings are omitted.
+        saved_secret_settings:
+          type: array
+          items: { type: string }
+          description: Names, never values, of configured settings omitted from `current_settings`. Empty for public and read-only clients.
         last_check:
           allOf:
             - $ref: "#/components/schemas/LastCheck"

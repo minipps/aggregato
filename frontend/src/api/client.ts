@@ -235,12 +235,12 @@ export function providerConfigSchema(id: string): Promise<JsonSchema> {
   return request<JsonSchema>('GET', `/providers/${encodeURIComponent(id)}/config-schema`)
 }
 
-/** Save provider settings validated by its declared schema. */
+/** Change the given provider settings and keep the others; `null` removes a saved one. */
 export function updateProviderConfig(
   id: string,
   settings: Record<string, string | number | boolean | null>,
 ): Promise<Provider> {
-  return request<Provider>('PUT', `/providers/${encodeURIComponent(id)}/config`, { body: settings })
+  return request<Provider>('PATCH', `/providers/${encodeURIComponent(id)}/config`, { body: settings })
 }
 
 /** Enable or disable a provider through its action endpoint. */
