@@ -351,7 +351,7 @@ async def _write_one(
 
 
 #: The canonical fields an item may leave unstated, and which another item may then fill.
-_OPTIONAL_WORK_FIELDS = (
+OPTIONAL_WORK_FIELDS = (
     "original_title",
     "release_year",
     "sequence_number",
@@ -380,7 +380,7 @@ async def _update_canonical_fields(
     if owns and row.title != stated.title:
         changes["title"] = stated.title
         changes["sort_title"] = sort_title_for(stated.title)
-    for name in _OPTIONAL_WORK_FIELDS:
+    for name in OPTIONAL_WORK_FIELDS:
         value = getattr(stated, name)
         current = getattr(row, name)
         # An empty mapping is as unstated as None: metadata is NOT NULL and defaults to ``{}``.
