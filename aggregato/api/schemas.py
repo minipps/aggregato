@@ -18,12 +18,12 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Any, Final
+from typing import Final
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Row
 
 from aggregato.api.queries import WorkAggregate
+from aggregato.db.types import AnyRow
 from aggregato.domain.enums import (
     Confidence,
     CreatorKind,
@@ -201,7 +201,7 @@ class PageResponse[T](BaseModel):
     next_cursor: str | None = None
 
 
-def work_from_row(row: Row[Any], aggregate: WorkAggregate) -> Work:
+def work_from_row(row: AnyRow, aggregate: WorkAggregate) -> Work:
     """Build a ``Work`` from a row of ``works`` plus its batched counts."""
     media_type = MediaType(row.media_type)
     return Work(
@@ -221,9 +221,7 @@ def work_from_row(row: Row[Any], aggregate: WorkAggregate) -> Work:
     )
 
 
-def entry_from_row(
-    row: Row[Any], work: Work | None = None, opinion: Row[Any] | None = None
-) -> Entry:
+def entry_from_row(row: AnyRow, work: Work | None = None, opinion: AnyRow | None = None) -> Entry:
     """Build an ``Entry`` from a row of ``entries``, its work, and its record's opinion."""
     return Entry(
         id=row.id,
@@ -243,7 +241,7 @@ def entry_from_row(
     )
 
 
-def opinion_from_row(row: Row[Any]) -> Opinion:
+def opinion_from_row(row: AnyRow) -> Opinion:
     """Build an ``Opinion`` from a row of :func:`~aggregato.api.queries.opinions_with_scale`."""
     return Opinion(
         id=row.id,
@@ -259,7 +257,7 @@ def opinion_from_row(row: Row[Any]) -> Opinion:
     )
 
 
-def credit_from_row(row: Row[Any]) -> Credit:
+def credit_from_row(row: AnyRow) -> Credit:
     """Build a ``Credit`` from ``work_credits`` joined to the creator's name and work's title."""
     return Credit(
         id=row.id,
@@ -276,7 +274,7 @@ def credit_from_row(row: Row[Any]) -> Credit:
     )
 
 
-def external_id_from_row(row: Row[Any]) -> ExternalId:
+def external_id_from_row(row: AnyRow) -> ExternalId:
     """Build an ``ExternalId`` from a row of ``external_ids``."""
     return ExternalId(
         namespace=row.namespace,
@@ -293,7 +291,7 @@ def image_path(image_url: str | None) -> str | None:
     return f"{IMAGE_PATH}{sha256(image_url.encode()).hexdigest()}"
 
 
-def _rating(row: Row[Any]) -> Rating:
+def _rating(row: AnyRow) -> Rating:
     return Rating(
         raw=_number(row.rating_raw),
         scale_id=row.rating_scale_id,

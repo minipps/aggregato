@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from itertools import batched
 from typing import Any, Final
 
-from sqlalchemy import Row, Table, delete, select, update
+from sqlalchemy import Table, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from aggregato.db.schema import (
@@ -36,6 +36,7 @@ from aggregato.db.schema import (
     works,
 )
 from aggregato.db.search import rebuild_work_document
+from aggregato.db.types import AnyRow
 from aggregato.db.upsert import upsert_stmt
 from aggregato.domain.enums import Confidence, MediaType, ResolutionSubject
 from aggregato.domain.families import family_of
@@ -134,7 +135,7 @@ async def undo_operation(conn: AsyncConnection, log_id: int, *, now: datetime) -
     await _reopen_questions(conn, log, now=now)
 
 
-async def _reopen_questions(conn: AsyncConnection, log: Row[Any], *, now: datetime) -> None:
+async def _reopen_questions(conn: AsyncConnection, log: AnyRow, *, now: datetime) -> None:
     """Ask again what the operation answered, and what a sync closed because of it."""
     for question in log.snapshot.get("resolution_queue", []):
         await conn.execute(
@@ -156,7 +157,7 @@ async def _reopen_questions(conn: AsyncConnection, log: Row[Any], *, now: dateti
         await close_settled_questions(conn, now=now)
 
 
-async def _require_present(conn: AsyncConnection, log: Row[Any], table: Table) -> None:
+async def _require_present(conn: AsyncConnection, log: AnyRow, table: Table) -> None:
     """Lock the identity the operation produced, refusing when a later merge retired it."""
     row = await conn.execute(
         select(table.c.id).where(table.c.id == log.winner_id).with_for_update()
@@ -168,7 +169,7 @@ async def _require_present(conn: AsyncConnection, log: Row[Any], table: Table) -
         )
 
 
-async def _later_merges(conn: AsyncConnection, log: Row[Any]) -> list[dict[str, Any]]:
+async def _later_merges(conn: AsyncConnection, log: AnyRow) -> list[dict[str, Any]]:
     """Snapshots of the merges into the same identity that came after ``log`` and still stand."""
     rows = await conn.execute(
         select(merge_log.c.loser_ids, merge_log.c.snapshot)
@@ -184,7 +185,7 @@ async def _later_merges(conn: AsyncConnection, log: Row[Any]) -> list[dict[str, 
     return [row.snapshot for row in rows if row.loser_ids]
 
 
-async def _merge(conn: AsyncConnection, log: Row[Any]) -> _Merge:
+async def _merge(conn: AsyncConnection, log: AnyRow) -> _Merge:
     return _Merge(
         winner=log.winner_id,
         losers=[uuid.UUID(str(item)) for item in log.loser_ids],
@@ -250,7 +251,7 @@ def _canonical_item(merge: _Merge, work: Mapping[str, Any]) -> int | None:
     return first["id"] if first else None
 
 
-def _item_side(merge: _Merge) -> Callable[[Row[Any]], uuid.UUID | None]:
+def _item_side(merge: _Merge) -> Callable[[AnyRow], uuid.UUID | None]:
     """Place an item added since the merge with the work whose other items it is named like.
 
     Every play of a track is a new item, so this is the usual case and not a corner. The same
@@ -372,7 +373,7 @@ async def _undo_creator_merge(conn: AsyncConnection, merge: _Merge) -> None:
     await write_again(conn, provider_items.c.work_id.in_(credited))
 
 
-async def _undo_split(conn: AsyncConnection, log: Row[Any]) -> None:
+async def _undo_split(conn: AsyncConnection, log: AnyRow) -> None:
     """Return every credit of the creator a split made, then remove that creator."""
     if await _later_merges(conn, log):
         raise UndoConflict(
@@ -433,7 +434,7 @@ async def _separate(
     conn: AsyncConnection,
     merge: _Merge,
     owned: _Owned,
-    place: Callable[[Row[Any]], uuid.UUID | None],
+    place: Callable[[AnyRow], uuid.UUID | None],
 ) -> None:
     """Divide the winner's rows of one table between it and the identities coming back.
 

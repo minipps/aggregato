@@ -14,8 +14,8 @@ from __future__ import annotations
 import asyncio
 import os
 import random
-import signal
-from contextlib import suppress
+import subprocess
+import sys
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -170,42 +170,28 @@ def test_process_shared_reservation_discards_legacy_or_invalid_state(
 @pytest.mark.skipif(os.name != "posix", reason="process-group file-lock test requires POSIX")
 def test_process_shared_scrape_lock_is_held_across_processes(tmp_path: Path) -> None:
     """A separate process cannot enter a scraper host until the owner releases it."""
-    ready_read, ready_write = os.pipe()
-    release_read, release_write = os.pipe()
-    child_pid = os.fork()
-    if child_pid == 0:
-        os.close(ready_read)
-        os.close(release_write)
+    script = (
+        "import sys; from pathlib import Path; "
+        "from aggregato.providers.http import ProcessHostState; "
+        "held = ProcessHostState(Path(sys.argv[1])).acquire_scrape_lock('example.test'); "
+        "print('held', flush=True); sys.stdin.readline(); held.release()"
+    )
+    with subprocess.Popen(  # noqa: S603 - this interpreter, running the script above
+        [sys.executable, "-c", script, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as owner:
+        assert owner.stdin is not None and owner.stdout is not None
         try:
-            held = ProcessHostState(tmp_path).acquire_scrape_lock("example.test")
-            os.write(ready_write, b"1")
-            os.read(release_read, 1)
-            held.release()
-        except BaseException:
-            os.write(ready_write, b"0")
-            os._exit(1)
-        os._exit(0)
-
-    os.close(ready_write)
-    os.close(release_read)
-    waited = False
-    try:
-        assert os.read(ready_read, 1) == b"1"
-        second = ProcessHostState(tmp_path)
-        with pytest.raises(BlockingIOError):
-            second.acquire_scrape_lock("example.test", blocking=False)
-        os.write(release_write, b"1")
-        _, status = os.waitpid(child_pid, 0)
-        waited = True
-        assert os.WIFEXITED(status)
-    finally:
-        for descriptor in (ready_read, release_write):
-            with suppress(OSError):
-                os.close(descriptor)
-        if not waited:
-            with suppress(ProcessLookupError):
-                os.kill(child_pid, signal.SIGKILL)
-            os.waitpid(child_pid, 0)
+            assert owner.stdout.readline() == "held\n"
+            with pytest.raises(BlockingIOError):
+                ProcessHostState(tmp_path).acquire_scrape_lock("example.test", blocking=False)
+            owner.stdin.write("\n")
+            owner.stdin.flush()
+            assert owner.wait(timeout=30) == 0
+        finally:
+            owner.kill()
 
     released = ProcessHostState(tmp_path).acquire_scrape_lock("example.test", blocking=False)
     released.release()

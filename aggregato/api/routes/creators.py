@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import BigInteger, ColumnElement, Row, cast, func, or_, select
+from sqlalchemy import BigInteger, ColumnElement, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import Subquery
 from starlette.requests import Request
@@ -34,6 +34,7 @@ from aggregato.db.schema import (
     work_credits,
     works,
 )
+from aggregato.db.types import AnyRow
 from aggregato.domain.enums import CreatorKind, MediaFamily, MediaType, Role
 from aggregato.ingest.titles import normalize_title
 
@@ -215,7 +216,7 @@ def _counted() -> list[ColumnElement[bool]]:
     ]
 
 
-async def _creators(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[Creator]:
+async def _creators(conn: AsyncConnection, rows: Sequence[AnyRow]) -> list[Creator]:
     """Present a page of creators, reading the counts and families of all of them at once.
 
     ``logged_count`` counts each logged event once, as ``/stats/top`` does: several roles on one

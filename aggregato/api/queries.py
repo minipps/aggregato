@@ -23,8 +23,6 @@ from typing import Any, Final
 from sqlalchemy import (
     Boolean,
     ColumnElement,
-    Row,
-    Select,
     and_,
     case,
     exists,
@@ -59,6 +57,7 @@ from aggregato.db.schema import (
     works,
 )
 from aggregato.db.search import review_condition, work_title_condition
+from aggregato.db.types import AnyRow, AnySelect
 from aggregato.domain.enums import MediaFamily, MediaType, Role
 from aggregato.domain.families import types_in_families
 from aggregato.domain.main_roles import main_roles
@@ -242,7 +241,7 @@ def provider_filter(
 
 async def fetch_page(
     conn: AsyncConnection,
-    statement: Select[Any],
+    statement: AnySelect,
     *,
     sort_col: ColumnElement[Any],
     id_col: ColumnElement[Any],
@@ -250,7 +249,7 @@ async def fetch_page(
     order: SortOrder,
     cursor: str | None,
     limit: int,
-) -> Page[Row[Any]]:
+) -> Page[AnyRow]:
     """Run one keyset page of ``statement`` and mint the cursor for the next.
 
     Ordering is ``(sort_col nulls last, id_col)`` in the requested direction, matching the null
@@ -338,7 +337,7 @@ class WorkAggregate:
     entry_count: int = 0
     providers: list[str] = field(default_factory=list)
     creators: list[MainCreator] = field(default_factory=list)
-    rating: Row[Any] | None = None
+    rating: AnyRow | None = None
 
 
 async def work_aggregates(
@@ -394,7 +393,7 @@ async def work_aggregates(
         providers.setdefault(row.work_id, []).append(row.provider_id)
 
     named = await _main_creators(conn, ids)
-    ratings: dict[uuid.UUID, Row[Any]] = {}
+    ratings: dict[uuid.UUID, AnyRow] = {}
     for row in await conn.execute(
         opinions_with_scale()
         .where(
@@ -455,7 +454,7 @@ async def _main_creators(
 
 async def work_rows(
     conn: AsyncConnection, work_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, Row[Any]]:
+) -> dict[uuid.UUID, AnyRow]:
     """Every listed work, in one statement, keyed by id.
 
     This is what keeps an embedded work off the N+1 path: a page of 200 entries fetches its works
@@ -470,7 +469,7 @@ async def work_rows(
 
 async def credits_for(
     conn: AsyncConnection, work_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, list[Row[Any]]]:
+) -> dict[uuid.UUID, list[AnyRow]]:
     """Credits with their creator's name, for several works in one statement.
 
     Ordered by ``position``, which is billing order where the platform expressed one.
@@ -500,7 +499,7 @@ async def credits_for(
         .where(work_credits.c.work_id.in_(ids))
         .order_by(work_credits.c.work_id, work_credits.c.position, work_credits.c.id)
     )
-    grouped: dict[uuid.UUID, list[Row[Any]]] = {}
+    grouped: dict[uuid.UUID, list[AnyRow]] = {}
     for row in rows:
         grouped.setdefault(row.work_id, []).append(row)
     return grouped
@@ -516,7 +515,7 @@ def review_matches(dialect: str, term: str) -> ColumnElement[bool]:
     return review_condition(dialect, entries.c.provider_item_id, term)
 
 
-def opinions_with_scale() -> Select[Any]:
+def opinions_with_scale() -> AnySelect:
     """Opinions with the top of their rating scale, without which a raw rating says little."""
     return select(opinions, rating_scales.c.max_value.label("rating_scale_max")).outerjoin(
         rating_scales, rating_scales.c.id == opinions.c.rating_scale_id
@@ -525,7 +524,7 @@ def opinions_with_scale() -> Select[Any]:
 
 async def item_opinions(
     conn: AsyncConnection, provider_item_ids: Sequence[int], *, include_deleted: bool = False
-) -> dict[int, Row[Any]]:
+) -> dict[int, AnyRow]:
     """The opinion each listed provider item holds, by item id. An item holds at most one."""
     ids = list(dict.fromkeys(provider_item_ids))
     if not ids:

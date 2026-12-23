@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, Final, Literal
+from typing import Final, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlalchemy import Row, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.requests import Request
 
@@ -20,6 +20,7 @@ from aggregato.api.queries import fetch_page
 from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import creators, merge_log, resolution_queue, works
+from aggregato.db.types import AnyRow
 from aggregato.domain.enums import ResolutionDecision, ResolutionSubject
 from aggregato.ingest.merge import merge_creators, merge_works
 from aggregato.ingest.split import split_creator
@@ -154,7 +155,7 @@ async def merge_log_entry(conn: AsyncConnection, id: int) -> MergeLogEntry:
     return (await _present(conn, [row]))[0]
 
 
-async def _present(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[MergeLogEntry]:
+async def _present(conn: AsyncConnection, rows: Sequence[AnyRow]) -> list[MergeLogEntry]:
     """Name both sides of each operation, by the names they had when it was performed."""
     others = {row.id: _other_ids(row) for row in rows}
     names: dict[uuid.UUID, str] = {}
@@ -204,7 +205,7 @@ async def _present(conn: AsyncConnection, rows: Sequence[Row[Any]]) -> list[Merg
     return entries
 
 
-def _other_ids(row: Row[Any]) -> list[uuid.UUID]:
+def _other_ids(row: AnyRow) -> list[uuid.UUID]:
     """The identities retired or split from, or for a decision to do neither, the candidates."""
     if row.loser_ids or not row.questions:
         return [uuid.UUID(str(item)) for item in row.loser_ids]
