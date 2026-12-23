@@ -1108,3 +1108,28 @@ def test_0027_rebuilds_the_entry_indexes_and_keeps_every_entry(tmp_path: Path) -
     } <= partial
     assert "ix_entries_work_id_logged_at" in _names(db, "index")
     assert "ix_entries_work_id" not in _names(db, "index")
+
+
+def test_0028_indexes_sync_runs_by_time_and_keeps_every_run(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0027")
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(
+            "INSERT INTO sync_runs (id, provider_id, lineage_id, attempt, mode, status, started_at,"
+            " log) VALUES (7, 'fixture', ?, 1, 'full', 'failed', '2026-01-01', 'why')",
+            ("b" * 32,),
+        )
+        before = conn.execute("SELECT * FROM sync_runs").fetchall()
+        conn.commit()
+
+    command.upgrade(config, "0028")
+
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT * FROM sync_runs").fetchall() == before
+        plan = conn.execute(
+            "EXPLAIN QUERY PLAN SELECT id FROM sync_runs WHERE mode != 'check'"
+            " ORDER BY started_at DESC, id DESC LIMIT 50"
+        ).fetchall()
+    assert "ix_sync_runs_started_at_id" in plan[0][3]
+    assert len(plan) == 1

@@ -103,9 +103,6 @@ body {
 
 .link-button { min-height: 0; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; font: inherit; text-align: left; }
 .link-button:hover:not(:disabled) { background: none; color: var(--accent); }
-.diagnostics { margin-top: var(--space-3); }
-.diagnostics pre { max-height: 24rem; overflow: auto; white-space: pre-wrap; }
-.diagnostics details { margin-top: var(--space-2); }
 
 /* ---------- Shell ---------- */
 
@@ -552,7 +549,21 @@ progress {
 }
 
 progress::-webkit-progress-bar {
-  background: var(--ctp-surface0);
+  background: transparent;
+}
+
+/* No total to measure against: a band that moves says that it goes on. */
+progress:indeterminate {
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 / 40% 100% no-repeat var(--ctp-surface0);
+  animation: progress-slide 1.6s ease-in-out infinite alternate;
+}
+
+progress:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+
+@keyframes progress-slide {
+  to { background-position-x: 100%; }
 }
 
 progress::-webkit-progress-value {
@@ -629,6 +640,26 @@ tbody tr:last-child td {
   gap: var(--space-2);
 }
 
+/* A list whose items are rows of one card, told apart by a hairline. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card.rows {
+  gap: 0;
+  padding: var(--space-2) var(--space-6);
+}
+
+.rows > li {
+  padding: var(--space-4) 0;
+}
+
+.rows > li + li {
+  border-top: 1px solid var(--border);
+}
+
 .pairs {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -646,6 +677,7 @@ tbody tr:last-child td {
 }
 
 .pairs dd {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
@@ -781,6 +813,10 @@ pre {
 
   .card {
     padding: var(--space-4);
+  }
+
+  .card.rows {
+    padding: 0 var(--space-4);
   }
 }
 

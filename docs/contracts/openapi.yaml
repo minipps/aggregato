@@ -352,6 +352,28 @@ paths:
                   - properties:
                       items: { type: array, items: { $ref: "#/components/schemas/SyncRun" } }
 
+  /sync/runs:
+    get:
+      tags: [operations]
+      summary: List the sync runs of every provider
+      parameters:
+        - { name: provider, in: query, schema: { type: string } }
+        - name: status
+          in: query
+          schema: { type: array, items: { $ref: "#/components/schemas/RunStatus" } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Sync run history, newest first. `lineage_id` groups the retries of one run. Provider check runs are excluded; use `Provider.last_check` for the latest diagnostic.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/SyncRun" } }
+
   /providers/{id}/runs/{run_id}/diagnostics:
     get:
       tags: [operations]
@@ -1366,12 +1388,23 @@ components:
           type: array
           items:
             type: object
+            required: [id, label, reason]
+            description: The identity as it is known now, which is another one if it was merged since
             properties:
-              id: { type: string }
-              label: { type: string }
-              score: { type: number }
+              id: { type: string, format: uuid }
+              label: { type: string, description: Its title or name }
               reason: { type: string, description: Why this candidate was proposed }
-        proposed: { type: object, description: What is created if every candidate is rejected }
+              media_type: { type: string, description: Works only }
+              release_year: { type: integer, nullable: true, description: Works only }
+              image: { type: string, nullable: true, description: Works only }
+              creators: { type: array, items: { $ref: "#/components/schemas/CreatorRef" }, description: Works only }
+              families: { type: array, items: { type: string }, description: Creators only }
+              works: { type: array, items: { type: string }, description: "Creators only: a few titles they are credited on" }
+        proposed:
+          type: object
+          description: >-
+            What stays separate if every candidate is rejected. Describes the identity with the
+            properties of a candidate, unless its record is gone.
         created_at: { type: string, format: date-time }
 
     IngestFailure:

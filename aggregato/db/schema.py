@@ -569,6 +569,7 @@ sync_runs = Table(
     check_constraint("phase", RunPhase),
     check_constraint("error_class", ErrorClass),
     Index("ix_sync_runs_provider_id_started_at", "provider_id", text("started_at DESC")),
+    Index("ix_sync_runs_started_at_id", text("started_at DESC"), text("id DESC")),
     Index("ix_sync_runs_lineage_id", "lineage_id"),
 )
 

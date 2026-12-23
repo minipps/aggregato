@@ -100,8 +100,8 @@ afterEach(() => {
 describe('connected providers', () => {
   it('are listed apart from the available ones, with when they last synced', async () => {
     const wrapper = await open()
-    expect(wrapper.findAll('.connected h3').map((name) => name.text())).toEqual(['Spotify Ready'])
-    expect(wrapper.get('.connected').text()).toContain('Last synced 2 hours ago · next in 1 hour')
+    expect(wrapper.findAll('.card.rows h3').map((name) => name.text())).toEqual(['Spotify Ready'])
+    expect(wrapper.get('.card.rows').text()).toContain('Last synced 2 hours ago · next in 1 hour')
     expect(wrapper.findAll('.available h3').map((name) => name.text())).toEqual(['Letterboxd'])
   })
 
@@ -109,7 +109,7 @@ describe('connected providers', () => {
     const run = { id: 3, provider_id: 'spotify', status: 'running', phase: 'fetching', progress_percent: 45 } as SyncSnapshot['runs'][number]
     snapshot.value = { providers: [], runs: [run] }
     const wrapper = await open()
-    expect(wrapper.get('.connected').text()).toContain('Fetching records · 45%')
+    expect(wrapper.get('.card.rows').text()).toContain('Fetching records · 45%')
     expect(wrapper.get('progress').attributes('value')).toBe('45')
 
     mocks.providers.mockClear()
@@ -125,10 +125,10 @@ describe('connected providers', () => {
       { ...letterboxd, status: 'misconfigured', last_error: { error_class: 'internal', message: 'username is missing' } },
     )
     const wrapper = await open()
-    const [first, second] = wrapper.findAll('.connected > li')
+    const [first, second] = wrapper.findAll('.card.rows > li')
     expect(first!.text()).toContain('username is missing')
     expect(second!.text()).toContain('Renew the token.')
-    expect(wrapper.findAll('.connected button.primary').map((button) => button.text())).toEqual(['Fix settings', 'Fix settings'])
+    expect(wrapper.findAll('.card.rows button.primary').map((button) => button.text())).toEqual(['Fix settings', 'Fix settings'])
 
     await second!.get('button.primary').trigger('click')
     expect(wrapper.get('dialog h2').text()).toBe('Spotify settings')
@@ -136,14 +136,14 @@ describe('connected providers', () => {
 
   it('sync on request, once', async () => {
     const wrapper = await open()
-    await press(wrapper.get('.connected'), 'Sync now')
+    await press(wrapper.get('.card.rows'), 'Sync now')
     await flushPromises()
     expect(mocks.syncProvider).toHaveBeenCalledExactlyOnceWith('spotify', 'incremental')
-    expect(wrapper.get('.connected [role="status"]').text()).toBe('The sync starts in a moment.')
+    expect(wrapper.get('.card.rows [role="status"]').text()).toBe('The sync starts in a moment.')
 
     snapshot.value = { providers: [{ id: 'spotify', enabled: true, status: 'idle', requested_mode: 'incremental' }], runs: [] }
     await flushPromises()
-    expect(wrapper.get('.connected').text()).toContain('waiting to start')
+    expect(wrapper.get('.card.rows').text()).toContain('waiting to start')
     expect(wrapper.get('.provider__actions > button').attributes('disabled')).toBeDefined()
   })
 
@@ -175,14 +175,14 @@ describe('connected providers', () => {
     const wrapper = await open()
     await press(wrapper.get('.more'), 'Check the connection')
     await flushPromises()
-    expect(wrapper.get('.connected').text()).toContain('Trying the connection…')
+    expect(wrapper.get('.card.rows').text()).toContain('Trying the connection…')
 
     answer({ ...spotify, last_check: checked('pending') }, letterboxd)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(wrapper.get('.connected').text()).toContain('Trying the connection…')
+    expect(wrapper.get('.card.rows').text()).toContain('Trying the connection…')
     answer({ ...spotify, last_check: checked('failure', 'token rejected') }, letterboxd)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(wrapper.get('.connected').text()).toContain('The connection failed: token rejected')
+    expect(wrapper.get('.card.rows').text()).toContain('The connection failed: token rejected')
   })
 
   it('stop asking about a check once the page is left', async () => {
@@ -199,7 +199,7 @@ describe('connected providers', () => {
   it('take a file only through their own dialog', async () => {
     answer({ ...spotify, capabilities: ['file_import'] }, { ...letterboxd, enabled: true, status: 'idle' })
     const wrapper = await open()
-    const imports = wrapper.findAll('.connected button').filter((button) => button.text() === 'Import a file')
+    const imports = wrapper.findAll('.card.rows button').filter((button) => button.text() === 'Import a file')
     expect(imports).toHaveLength(1)
     await imports[0]!.trigger('click')
 
@@ -213,7 +213,7 @@ describe('connected providers', () => {
 
     expect(mocks.importProviderFile).toHaveBeenCalledExactlyOnceWith('spotify', file)
     expect(wrapper.find('dialog').exists()).toBe(false)
-    expect(wrapper.get('.connected').text()).toContain('The import starts in a moment.')
+    expect(wrapper.get('.card.rows').text()).toContain('The import starts in a moment.')
   })
 
   it('can only be looked at with a read-only credential', async () => {

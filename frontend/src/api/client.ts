@@ -23,6 +23,7 @@ import type {
   LastRun,
   MergeLogEntry,
   ResolutionItem,
+  RunStatus,
   Work,
   WorkDetail,
   WorkQuery,
@@ -51,7 +52,8 @@ export function changedSince(time: number): boolean {
   return lastChange > time
 }
 
-type QueryValue = string | number | boolean | undefined | null
+type Scalar = string | number | boolean
+type QueryValue = Scalar | Scalar[] | undefined | null
 
 export interface RequestOptions {
   query?: Record<string, QueryValue>
@@ -96,7 +98,7 @@ function buildUrl(path: string, query: Record<string, QueryValue> | undefined): 
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value === undefined || value === null || value === '') continue
-    params.set(key, String(value))
+    for (const one of Array.isArray(value) ? value : [value]) params.append(key, String(one))
   }
   const search = params.toString()
   return search === '' ? `${BASE}${path}` : `${BASE}${path}?${search}`
@@ -316,8 +318,8 @@ export function topStats(group: 'work' | 'creator', query: Omit<StatsQuery, 'per
   return request<TopStats>('GET', '/stats/top', { query: { group, ...query } })
 }
 
-export function providerRuns(id: string): Pager<SyncRun> {
-  return pager<SyncRun>(`/providers/${encodeURIComponent(id)}/runs`)
+export function syncRuns(query: { provider?: string; status?: RunStatus[] } = {}): Pager<SyncRun> {
+  return pager<SyncRun>('/sync/runs', query)
 }
 
 export function syncRunDiagnostics(providerId: string, runId: number): Promise<SyncRunDiagnostics> {

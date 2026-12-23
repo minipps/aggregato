@@ -198,13 +198,26 @@ export interface CreatorDetail extends Creator {
   credits_by_role?: Record<string, Credit[]>
 }
 
+/** A work or a creator as a match question shows it. Which properties it has depends on which it is. */
+export interface MatchSide {
+  id: string
+  label: string
+  media_type?: MediaType
+  release_year?: number | null
+  image?: string | null
+  creators?: CreatorRef[]
+  families?: MediaFamily[]
+  works?: string[]
+}
+
 export interface ResolutionItem {
   id: number
   subject: 'work' | 'creator'
   provider_id: string
   payload_ref?: number | null
-  candidates: { id: string; label?: string; name?: string; score?: number; reason: string }[]
-  proposed: Record<string, unknown>
+  candidates: (MatchSide & { reason: string })[]
+  /** Only what the provider said, a `title` or a `name`, when the record itself is gone. */
+  proposed: Partial<MatchSide> & { title?: string; name?: string }
   suggestion_kind?: string | null
   created_at: string
 }

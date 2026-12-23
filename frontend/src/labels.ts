@@ -143,6 +143,17 @@ export function listed(items: string[]): string {
   return new Intl.ListFormat(undefined, { type: 'conjunction' }).format(items)
 }
 
+/** "1.2 MB", in decimal units. */
+export function fileSize(bytes: number): string {
+  const unit = Math.min(Math.floor(Math.log10(Math.max(bytes, 1)) / 3), 4)
+  return new Intl.NumberFormat(undefined, {
+    style: 'unit',
+    unit: ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'][unit]!,
+    unitDisplay: unit === 0 ? 'long' : 'short',
+    maximumFractionDigits: unit > 1 ? 1 : 0,
+  }).format(bytes / 1000 ** unit)
+}
+
 /** "1 record", "2 records". */
 export function counted(count: number, one: string, many = `${one}s`): string {
   return `${new Intl.NumberFormat().format(count)} ${count === 1 ? one : many}`

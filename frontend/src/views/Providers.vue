@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /** The platforms the archive reads from, and those it could. */
 
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 
 import { refreshAttention } from '@/api/attention'
 import { providers, setProviderEnabled, syncProvider, toProblem } from '@/api/client'
 import { checkConnection } from '@/api/connection'
 import { readonlyAccess } from '@/api/session'
-import { useSyncStream } from '@/api/syncStream'
+import { useSyncs } from '@/api/syncs'
 import type { Provider } from '@/api/types'
 import { useRequest } from '@/api/useApi'
 import AppIcon from '@/components/AppIcon.vue'
@@ -19,7 +19,7 @@ import ProviderSetup from '@/components/ProviderSetup.vue'
 import { MEDIA_TYPES, listed } from '@/labels'
 
 const list = useRequest(providers)
-const stream = useSyncStream()
+const { snapshot, running } = useSyncs(refresh)
 const leaving = new AbortController()
 onUnmounted(() => leaving.abort())
 
@@ -32,11 +32,6 @@ const available = computed(() => (list.data.value ?? []).filter((one) => !inUse(
 const busy = ref<string>()
 const notices = ref<Record<string, string>>({})
 const dialog = ref<{ kind: 'setup' | 'import'; provider: Provider } | undefined>()
-
-const running = computed(() => (stream.snapshot.value?.runs ?? []).filter((run) => run.status === 'running'))
-watch(() => running.value.map(({ id }) => id), (now, before) => {
-  if (before.some((id) => !now.includes(id))) refresh()
-})
 
 function refresh(): void {
   void list.reload()
@@ -98,12 +93,12 @@ function imported(id: string): void {
     <template v-else>
       <section aria-labelledby="connected-heading">
         <h2 id="connected-heading">Connected</h2>
-        <ul v-if="connected.length" class="card connected">
+        <ul v-if="connected.length" class="card rows">
           <ProviderRow
             v-for="provider in connected"
             :key="provider.id"
             :provider="provider"
-            :live="stream.snapshot.value?.providers.find(({ id }) => id === provider.id)"
+            :live="snapshot?.providers.find(({ id }) => id === provider.id)"
             :run="running.find((run) => run.provider_id === provider.id)"
             :busy="busy !== undefined"
             :notice="notices[provider.id]"
@@ -152,13 +147,6 @@ function imported(id: string): void {
 </template>
 
 <style scoped>
-.connected {
-  gap: 0;
-  margin: 0;
-  padding-block: var(--space-2);
-  list-style: none;
-}
-
 .available {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));

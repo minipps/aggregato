@@ -6,8 +6,8 @@ import { readonlyAccess } from '@/api/session'
 import type { Provider, SyncProviderState, SyncRun } from '@/api/types'
 import ActionMenu from '@/components/ActionMenu.vue'
 import ProviderStatus from '@/components/ProviderStatus.vue'
+import SyncProgress from '@/components/SyncProgress.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
-import { RUN_PHASES, counted } from '@/labels'
 
 const props = defineProps<{
   provider: Provider
@@ -39,17 +39,7 @@ const settingsFirst = computed(() =>
         <span v-if="!provider.reviewed" class="badge badge--warn" title="Not part of Aggregato">Unreviewed</span>
       </h3>
 
-      <template v-if="run">
-        <p>
-          {{ RUN_PHASES[run.phase] }} ·
-          {{ typeof run.progress_percent === 'number' ? `${run.progress_percent}%` : counted(run.items_seen, 'record') }}
-        </p>
-        <progress
-          max="100"
-          :value="run.progress_percent ?? undefined"
-          :aria-label="`${provider.name} sync`"
-        />
-      </template>
+      <SyncProgress v-if="run" :run="run" />
       <template v-else>
         <p v-if="failing && provider.last_error" class="provider__error">
           {{ provider.last_error.action_required ?? provider.last_error.message }}
@@ -96,11 +86,6 @@ const settingsFirst = computed(() =>
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-4) 0;
-}
-
-.provider + .provider {
-  border-top: 1px solid var(--border);
 }
 
 .provider__body {
@@ -122,11 +107,6 @@ h3 {
   gap: var(--space-2);
   margin: 0;
   font-size: 1.05rem;
-}
-
-progress {
-  width: min(100%, 24rem);
-  height: 0.4rem;
 }
 
 .provider__error {

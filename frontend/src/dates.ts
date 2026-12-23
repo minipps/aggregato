@@ -48,6 +48,13 @@ export function fromNow(at: string, now = new Date()): string {
   return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.trunc(distance / length), unit)
 }
 
+/** How long something took: "40 sec", "3 min". */
+export function lasted(from: string, to: string): string {
+  const seconds = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000))
+  const [value, unit] = seconds < 90 ? [seconds, 'second'] : [Math.round(seconds / 60), 'minute']
+  return new Intl.NumberFormat(undefined, { style: 'unit', unit, unitDisplay: 'short' }).format(value)
+}
+
 /**
  * An exact time is a moment, so it falls on a day of the viewer's own calendar. Anything less exact
  * is a date the platform wrote down, and keeps it whatever the viewer's time zone.

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, WebSocket
+from fastapi import APIRouter, Depends, Query, WebSocket
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -32,6 +32,9 @@ from aggregato.domain.enums import (
 )
 
 router = APIRouter(tags=["operations"])
+
+#: A run without its log and captured responses, which can be large and are read one at a time.
+_SUMMARY = [column for column in sync_runs.c if column.name not in {"log", "raw_responses"}]
 
 
 class SyncRun(BaseModel):
@@ -167,6 +170,24 @@ async def sync_socket(
     )
 
 
+@router.get("/sync/runs", response_model=PageResponse[SyncRun])
+async def list_runs(
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+    provider: str | None = None,
+    status: Annotated[list[RunStatus] | None, Query()] = None,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> PageResponse[SyncRun]:
+    """Return the attempts of every provider, newest first; ``lineage_id`` groups retries.
+
+    Connection checks are left out: they sync nothing, and ``Provider.last_check`` has the latest.
+    """
+    return await _runs(
+        request, auth, provider=provider, statuses=status, limit=limit, cursor=cursor
+    )
+
+
 @router.get("/providers/{id}/runs", response_model=PageResponse[SyncRun])
 async def provider_runs(
     request: Request,
@@ -176,13 +197,25 @@ async def provider_runs(
     limit: int | None = None,
     cursor: str | None = None,
 ) -> PageResponse[SyncRun]:
-    """Return attempts newest-first; lineage and attempt make retry grouping explicit."""
-    query = select(sync_runs).where(
-        sync_runs.c.provider_id == id,
-        sync_runs.c.mode != str(FetchMode.CHECK),
-    )
-    if status is not None:
-        query = query.where(sync_runs.c.status == str(status))
+    """Return one provider's attempts, as :func:`list_runs` does."""
+    statuses = None if status is None else [status]
+    return await _runs(request, auth, provider=id, statuses=statuses, limit=limit, cursor=cursor)
+
+
+async def _runs(
+    request: Request,
+    auth: AuthContext,
+    *,
+    provider: str | None,
+    statuses: list[RunStatus] | None,
+    limit: int | None,
+    cursor: str | None,
+) -> PageResponse[SyncRun]:
+    query = select(*_SUMMARY).where(sync_runs.c.mode != str(FetchMode.CHECK))
+    if provider is not None:
+        query = query.where(sync_runs.c.provider_id == provider)
+    if statuses:
+        query = query.where(sync_runs.c.status.in_([str(status) for status in statuses]))
     async with transaction(request.app.state.engine) as conn:
         page = await fetch_page(
             conn,

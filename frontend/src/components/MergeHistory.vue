@@ -55,7 +55,7 @@ async function undo(entry: MergeLogEntry): Promise<void> {
     <p v-else-if="log.done.value && !log.items.value.length" class="muted">
       Merges, splits, and decisions will be listed here, and can be undone.
     </p>
-    <ul class="plain history">
+    <ul class="rows history">
       <li v-for="entry in log.items.value" :key="entry.id">
         <div class="history__text">
           <span :class="{ history__undone: entry.undone_at }">{{ summary(entry) }}</span>
@@ -91,10 +91,6 @@ async function undo(entry: MergeLogEntry): Promise<void> {
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   padding-block: var(--space-2);
-}
-
-.history > li + li {
-  border-top: 1px solid var(--border);
 }
 
 .history__text {
