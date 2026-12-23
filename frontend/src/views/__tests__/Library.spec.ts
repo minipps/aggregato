@@ -1,83 +1,81 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 
-import type { Entry, EntryQuery, MediaType } from '@/api/types'
+const mocks = vi.hoisted(() => ({ changedSince: vi.fn(() => false), creators: vi.fn(), works: vi.fn() }))
 
-const mocks = vi.hoisted(() => ({ entries: vi.fn() }))
+vi.mock('@/api/client', () => mocks)
 
-vi.mock('@/api/client', () => ({ entries: mocks.entries }))
+import Creators from '../Creators.vue'
+import Library from '../Library.vue'
 
-import Library from "../Library.vue"
-
-const types: MediaType[] = [
-  'anime',
-  'manga',
-  'film',
-  'tv',
-  'book',
-  'comic',
-  'album',
-  'track',
-  'game',
-  'other',
-]
-
-function covers(type: MediaType): Entry[] {
-  return Array.from({ length: 5 }, (_, index) => ({
-    id: index,
-    work_id: `${type}-${index}`,
-    provider_id: 'fixture',
-    kind: 'finish',
-    logged_at: '2026-09-29T00:00:00Z',
-    logged_precision: 'day',
-    work: {
-      id: `${type}-${index}`,
-      media_type: type,
-      media_family: 'other',
-      title: `${type} ${index}`,
-      image: `/api/v1/media/image/${type}-${index}`,
-    },
-  }))
+async function open(path: string) {
+  const blank = { template: '<p />' }
+  const routes: RouteRecordRaw[] = [
+    { path: '/library', name: 'library', component: Library },
+    { path: '/creators', name: 'creators', component: Creators },
+    { path: '/works/:id', name: 'work', component: blank },
+    { path: '/creators/:id', name: 'creator', component: blank },
+    { path: '/providers', name: 'providers', component: blank },
+  ]
+  const router = createRouter({ history: createMemoryHistory(), routes })
+  await router.push(path)
+  const wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+  await flushPromises()
+  return wrapper
 }
 
-describe('Media gallery', () => {
-  it('loads five completed covers for every media type', async () => {
-    mocks.entries.mockImplementation((query: EntryQuery = {}) => ({
-      next: vi.fn().mockResolvedValue({ items: covers(query.media_type ?? 'other'), done: true }),
+function answer(...items: unknown[]) {
+  return () => ({ next: vi.fn().mockResolvedValue({ items, done: true }) })
+}
+
+afterEach(() => { vi.clearAllMocks() })
+
+describe('library', () => {
+  it('shows each work with a link, its makers, year, and rating', async () => {
+    mocks.works.mockImplementation(answer({
+      id: 'w1',
+      media_type: 'film',
+      media_family: 'screen',
+      title: 'Cléo from 5 to 7',
+      release_year: 1962,
+      creators: [{ id: 'c1', name: 'Agnès Varda' }],
+      rating: { raw: 9, scale_id: 'ten', scale_max: 10, normalized: 89 },
     }))
+    const wrapper = await open('/library')
 
-    const wrapper = mount(Library, {
-      global: { stubs: { LoggedAt: true, RouterLink: { template: '<a><slot /></a>' } } },
-    })
-    await flushPromises()
-
-    const rows = wrapper.findAll('.media-grid')
-    expect(rows).toHaveLength(types.length)
-    expect(rows.every((row) => row.findAll('img').length === 5)).toBe(true)
-    for (const media_type of types) {
-      expect(mocks.entries).toHaveBeenCalledWith({ media_type, status: 'completed', limit: 5 })
-    }
-    expect(wrapper.find('img').attributes('alt')).toBe('')
+    expect(mocks.works).toHaveBeenCalledExactlyOnceWith({ sort: 'last_logged_at', limit: 60 })
+    expect(wrapper.findAll('.work a').map((link) => link.attributes('href'))).toEqual(['/works/w1', '/creators/c1'])
+    expect(wrapper.get('.work__meta').text()).toContain('1962')
+    expect(wrapper.get('.work__meta').text()).toContain('9')
   })
 
-  it('lists types with nothing completed in one summary tile instead of empty rows', async () => {
-    mocks.entries.mockImplementation((query: EntryQuery = {}) => ({
-      next: vi.fn().mockResolvedValue({
-        items: query.media_type === 'film' ? covers('film') : [],
-        done: true,
-      }),
-    }))
+  it('asks for the chosen order and type', async () => {
+    mocks.works.mockImplementation(answer())
+    const wrapper = await open('/library')
+    expect(wrapper.text()).toContain('The library is empty')
 
-    const wrapper = mount(Library, {
-      global: { stubs: { LoggedAt: true, RouterLink: { template: '<a><slot /></a>' } } },
-    })
+    await wrapper.get('#filter-sort').setValue('title')
+    await wrapper.get('#filter-type').setValue('audio')
     await flushPromises()
+    expect(mocks.works).toHaveBeenLastCalledWith({ sort: 'title', media_family: 'audio', limit: 60 })
+    expect(wrapper.text()).toContain('No works match')
+  })
+})
 
-    expect(wrapper.findAll('.media-grid')).toHaveLength(1)
-    const summary = wrapper.find('[aria-labelledby="media-empty-heading"]')
-    const listed = summary.findAll('.media-empty li').map((item) => item.text())
-    expect(listed).toEqual(['Anime', 'Manga', 'TV', 'Books', 'Comics', 'Albums', 'Tracks', 'Games', 'Other'])
-    // One populated tile leaves half a row, which the summary fills.
-    expect(summary.classes()).toContain('span-2')
+describe('creators', () => {
+  it('lists the most logged first, with what they are known for', async () => {
+    mocks.creators.mockImplementation(answer({
+      id: 'c1',
+      kind: 'person',
+      name: 'Agnès Varda',
+      families: ['screen', 'print'],
+      logged_count: 1,
+    }))
+    const wrapper = await open('/creators?q=varda')
+
+    expect(mocks.creators).toHaveBeenCalledExactlyOnceWith({ sort: 'logged_count', q: 'varda', limit: 60 })
+    expect(wrapper.get('.creator').attributes('href')).toBe('/creators/c1')
+    expect(wrapper.get('.creator').text()).toContain('1 entry · Film and TV, Reading')
   })
 })

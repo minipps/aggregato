@@ -93,6 +93,15 @@ export const CONFIDENCES: Record<Confidence, string> = {
   manual: 'by you',
 }
 
+/** The families in the order they are offered, each with its types. */
+export const TYPES_BY_FAMILY: Record<MediaFamily, MediaType[]> = {
+  screen: ['film', 'tv', 'anime'],
+  print: ['book', 'comic', 'manga'],
+  audio: ['album', 'track'],
+  interactive: ['game'],
+  other: ['other'],
+}
+
 const WORD_BREAK = /_/g
 
 /** `featured_performer` → "Featured performer", for words that need no wording of their own. */

@@ -6,6 +6,7 @@ import type {
   Attention,
   Creator,
   CreatorDetail,
+  CreatorQuery,
   Entry,
   EntryQuery,
   Health,
@@ -22,7 +23,9 @@ import type {
   LastRun,
   MergeLogEntry,
   ResolutionItem,
+  Work,
   WorkDetail,
+  WorkQuery,
   ArchiveSettings,
   StatsPeriod,
   StatsSummary,
@@ -40,6 +43,13 @@ const CSRF_HEADER = 'X-CSRF-Token'
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const LOGIN_PATH = '/auth/session'
+
+let lastChange = 0
+
+/** Whether anything was changed on the server from this page since `time`, in epoch milliseconds. */
+export function changedSince(time: number): boolean {
+  return lastChange > time
+}
 
 type QueryValue = string | number | boolean | undefined | null
 
@@ -170,6 +180,7 @@ export async function request<T>(
     throw new ProblemError(problem)
   }
 
+  if (UNSAFE_METHODS.has(method)) lastChange = Date.now()
   if (response.status === 204) return undefined as T
   if (options.responseType === 'blob') return await response.blob() as T
   return (await response.json()) as T
@@ -220,12 +231,16 @@ export function entries(query: EntryQuery = {}): Pager<Entry> {
   return pager<Entry>('/entries', { ...query })
 }
 
+export function works(query: WorkQuery = {}): Pager<Work> {
+  return pager<Work>('/works', { ...query })
+}
+
 export function work(id: string): Promise<WorkDetail> {
   return request<WorkDetail>('GET', `/works/${encodeURIComponent(id)}`)
 }
 
-export function creators(): Pager<Creator> {
-  return pager<Creator>('/creators')
+export function creators(query: CreatorQuery = {}): Pager<Creator> {
+  return pager<Creator>('/creators', { ...query })
 }
 
 export function creator(id: string): Promise<CreatorDetail> {

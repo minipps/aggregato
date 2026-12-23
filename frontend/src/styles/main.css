@@ -44,6 +44,19 @@
   --ctp-mauve: #cba6f7;
   --ctp-pink: #f5c2e7;
 
+  /* One colour for each media type, for its icon and for missing artwork. */
+  --type-film: var(--ctp-peach);
+  --type-tv: var(--ctp-sapphire);
+  --type-anime: var(--ctp-pink);
+  --type-book: var(--ctp-teal);
+  --type-comic: var(--ctp-yellow);
+  --type-manga: var(--ctp-red);
+  --type-album: var(--ctp-lavender);
+  --type-track: var(--ctp-mauve);
+  --type-game: var(--ctp-green);
+  --type-other: var(--ctp-overlay1);
+  --rating: var(--ctp-yellow);
+
   --bg: var(--ctp-crust);
   --surface: var(--ctp-base);
   --surface-raised: var(--ctp-surface0);
@@ -175,6 +188,20 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* The top of a page about its content: a name and, beside it, what can be done here. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-top: var(--space-3);
+}
+
+.page-head h1 {
+  margin: 0;
 }
 
 /* ---------- Bento grid ---------- */

@@ -1,161 +1,105 @@
 <script setup lang="ts">
-/**
- * The log feed: `GET /entries` with filters and cursor paging.
- *
- * Paging uses an opaque cursor. A filter change starts a new walk, because a cursor from
- * the previous query means nothing under the new one.
- */
+/** The log: every entry, newest first and by day unless another order is chosen. */
 
-import { reactive, ref } from 'vue'
+import { computed } from 'vue'
 
 import { entries, providers } from '@/api/client'
-import type { EntryKind, EntryQuery, MediaFamily, MediaType } from '@/api/types'
+import type { EntryKind, EntryQuery } from '@/api/types'
 import { usePaged, useRequest } from '@/api/useApi'
 import EmptyState from '@/components/EmptyState.vue'
 import EntryList from '@/components/EntryList.vue'
+import FilterBar from '@/components/FilterBar.vue'
 import PagedList from '@/components/PagedList.vue'
-import { ENTRY_KINDS, MEDIA_FAMILIES, MEDIA_TYPES } from '@/labels'
+import TypeSelect from '@/components/TypeSelect.vue'
+import { typeQuery, useAddressFilters } from '@/filters'
+import { ENTRY_KINDS } from '@/labels'
+import { useKeptPage } from '@/router/returning'
 
-interface Filters {
-  media_family: MediaFamily | ''
-  media_type: MediaType | ''
-  provider: string
-  kind: EntryKind | ''
-  from: string
-  to: string
-  q: string
+const ORDERS: Record<string, { label: string; query: EntryQuery }> = {
+  newest: { label: 'Newest first', query: {} },
+  oldest: { label: 'Oldest first', query: { order: 'asc' } },
+  // Entries without a rating have no place in this order.
+  rating: { label: 'Highest rated', query: { sort: 'score', score_min: 0 } },
+  added: { label: 'Last added', query: { sort: 'ingested_at' } },
 }
 
-const filters = reactive<Filters>({
-  media_family: '',
-  media_type: '',
-  provider: '',
-  kind: '',
-  from: '',
-  to: '',
-  q: '',
-})
+const { filters, active, clear } = useAddressFilters(
+  { q: '', type: '', provider: '', kind: '', from: '', to: '', sort: 'newest' },
+  () => void feed.restart(),
+)
 
-/** The filter set the current cursor walk belongs to. */
-const applied = ref<EntryQuery>({})
-
-/** `<input type="date">` yields a UTC calendar date; API bounds are inclusive date-times. */
+/** `<input type="date">` yields a calendar date, and the API's bounds are inclusive moments. */
 function query(): EntryQuery {
   return {
-    ...(filters.media_family === '' ? {} : { media_family: filters.media_family }),
-    ...(filters.media_type === '' ? {} : { media_type: filters.media_type }),
+    ...ORDERS[filters.sort]?.query,
+    ...typeQuery(filters.type),
     ...(filters.provider === '' ? {} : { provider: filters.provider }),
-    ...(filters.kind === '' ? {} : { kind: filters.kind }),
+    ...(filters.kind === '' ? {} : { kind: filters.kind as EntryKind }),
     ...(filters.from === '' ? {} : { from: `${filters.from}T00:00:00Z` }),
     ...(filters.to === '' ? {} : { to: `${filters.to}T23:59:59.999999Z` }),
     ...(filters.q === '' ? {} : { q: filters.q }),
   }
 }
 
-const feed = usePaged(() => entries(applied.value))
+const feed = usePaged(() => entries(query()))
+useKeptPage(feed.restart)
 
-// The provider filter offers what is actually installed. A failure here degrades the filter to a
-// free-text field rather than breaking the feed.
+/** Only what can have entries: a provider in use, one used before, or the one in the address. */
 const installed = useRequest(providers)
-
-async function apply(): Promise<void> {
-  applied.value = query()
-  await feed.restart()
-}
+const offered = computed(() =>
+  (installed.data.value ?? []).filter(
+    ({ id, enabled, last_success_at }) => enabled || last_success_at || id === filters.provider,
+  ),
+)
+const filtered = computed(() => active.value > 0 || filters.q !== '')
+const byDay = computed(() => filters.sort === 'newest' || filters.sort === 'oldest')
 </script>
 
 <template>
-  <div class="bento">
-    <form class="card card--feature span-3" @submit.prevent="apply">
-      <div class="card__head">
-        <span class="card__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M4 6h16M7 12h10m-7 6h4" />
-          </svg>
-        </span>
-        <h1>Log</h1>
+  <section>
+    <header class="page-head"><h1>Log</h1></header>
+
+    <FilterBar v-model:search="filters.q" placeholder="Search titles and reviews" :active="active" @clear="clear">
+      <TypeSelect v-model="filters.type" />
+      <div class="field">
+        <label for="filter-provider">Provider</label>
+        <select id="filter-provider" v-model="filters.provider">
+          <option value="">Any</option>
+          <option v-for="provider in offered" :key="provider.id" :value="provider.id">{{ provider.name }}</option>
+        </select>
       </div>
-      <h2 class="visually-hidden">Filters</h2>
-
-      <div class="filters">
-        <div class="field">
-          <label for="filter-q">Search</label>
-          <input id="filter-q" v-model="filters.q" type="search" placeholder="Titles and reviews" />
-        </div>
-
-        <div class="field">
-          <label for="filter-family">Media family</label>
-          <select id="filter-family" v-model="filters.media_family">
-            <option value="">Any</option>
-            <option v-for="(label, family) in MEDIA_FAMILIES" :key="family" :value="family">{{ label }}</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="filter-type">Media type</label>
-          <select id="filter-type" v-model="filters.media_type">
-            <option value="">Any</option>
-            <option v-for="(label, type) in MEDIA_TYPES" :key="type" :value="type">{{ label.one }}</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="filter-provider">Provider</label>
-          <input
-            id="filter-provider"
-            v-model="filters.provider"
-            list="provider-options"
-            type="text"
-            placeholder="Any"
-          />
-          <datalist id="provider-options">
-            <option v-for="provider in installed.data.value ?? []" :key="provider.id" :value="provider.id">
-              {{ provider.name }}
-            </option>
-          </datalist>
-        </div>
-
-        <div class="field">
-          <label for="filter-kind">Kind</label>
-          <select id="filter-kind" v-model="filters.kind">
-            <option value="">Any</option>
-            <option v-for="(label, kind) in ENTRY_KINDS" :key="kind" :value="kind">{{ label }}</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="filter-from">Logged from</label>
-          <input id="filter-from" v-model="filters.from" type="date" />
-        </div>
-
-        <div class="field">
-          <label for="filter-to">Logged to</label>
-          <input id="filter-to" v-model="filters.to" type="date" />
-        </div>
-        <p class="muted">Date filters use UTC days.</p>
-
-        <button type="submit">Apply filters</button>
+      <div class="field">
+        <label for="filter-kind">Activity</label>
+        <select id="filter-kind" v-model="filters.kind">
+          <option value="">Any</option>
+          <option v-for="(label, kind) in ENTRY_KINDS" :key="kind" :value="kind">{{ label }}</option>
+        </select>
       </div>
-    </form>
+      <div class="field">
+        <label for="filter-from">From</label>
+        <input id="filter-from" v-model.lazy="filters.from" type="date" :max="filters.to" />
+      </div>
+      <div class="field">
+        <label for="filter-to">To</label>
+        <input id="filter-to" v-model.lazy="filters.to" type="date" :min="filters.from" />
+      </div>
+      <div class="field">
+        <label for="filter-sort">Order</label>
+        <select id="filter-sort" v-model="filters.sort">
+          <option v-for="({ label }, order) in ORDERS" :key="order" :value="order">{{ label }}</option>
+        </select>
+      </div>
+    </FilterBar>
+    <p v-if="filters.from || filters.to" class="muted">Date filters use UTC days.</p>
 
-    <section class="card" aria-labelledby="loaded-count">
-      <p id="loaded-count" class="metric-label">Loaded</p>
-      <p class="metric">{{ feed.items.value.length }}</p>
-      <p class="muted">{{ feed.done.value ? 'End of the log.' : 'More to load.' }}</p>
-    </section>
-
-    <section class="card span-4" aria-labelledby="feed-heading">
-      <h2 id="feed-heading" class="visually-hidden">Entries</h2>
-
-      <PagedList :page="feed" loading="Loading entries…">
-        <template #default="{ items }"><EntryList :entries="items" /></template>
-        <template #empty>
-          <EmptyState
-            title="No entries match"
-            detail="Either nothing has synced yet, or the filters exclude everything."
-          />
-        </template>
-      </PagedList>
-    </section>
-  </div>
+    <PagedList :page="feed" loading="Loading entries…">
+      <template #default="{ items }"><EntryList :entries="items" :by-day="byDay" /></template>
+      <template #empty>
+        <EmptyState v-if="filtered" title="No entries match" detail="Try fewer filters or another word." />
+        <EmptyState v-else title="Nothing logged yet" detail="Entries appear here after the first sync.">
+          <p><RouterLink :to="{ name: 'providers' }">Set up a provider</RouterLink></p>
+        </EmptyState>
+      </template>
+    </PagedList>
+  </section>
 </template>

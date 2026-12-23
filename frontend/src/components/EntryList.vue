@@ -1,163 +1,245 @@
 <script setup lang="ts">
 /**
- * One log entry per row: what, when, from where. Used by the log feed, the dashboard, and the work
- * detail view, so each surface uses the same row layout.
+ * Log entries as rows: what, by whom, how it was rated, where from, and when.
  *
- * Logged dates use `LoggedAt` for consistent precision handling. With `deletable`, each live row
- * offers a Delete button that emits the entry; the parent owns confirmation and the request.
+ * With `byDay`, rows are gathered under the day they were logged and only add the time. With
+ * `deletable`, each live row offers a Delete button that emits the entry; the parent owns
+ * confirmation and the request.
  */
-import { thumbnail } from '@/api/images'
-import type { Entry, SubjectRef } from '@/api/types'
+import { computed } from 'vue'
+
 import { providerName } from '@/api/providerNames'
-import { ENTRY_KINDS } from '@/labels'
+import type { Entry, SubjectRef } from '@/api/types'
+import AppIcon from '@/components/AppIcon.vue'
+import CoverArt from '@/components/CoverArt.vue'
+import CreatorNames from '@/components/CreatorNames.vue'
 import LoggedAt from '@/components/LoggedAt.vue'
+import RatingText from '@/components/RatingText.vue'
+import { loggedDay } from '@/dates'
+import { ENTRY_KINDS } from '@/labels'
 
 const props = withDefaults(
-  defineProps<{ entries: Entry[]; showWork?: boolean; deletable?: boolean }>(),
-  { showWork: true, deletable: false },
+  defineProps<{ entries: Entry[]; showWork?: boolean; byDay?: boolean; deletable?: boolean }>(),
+  { showWork: true, byDay: false, deletable: false },
 )
 const emit = defineEmits<{ delete: [entry: Entry] }>()
 
-/** "S2E4", "track 7" — integers only, in the order the contract lists them. */
+/** Neighbouring entries of one day. The API's order decides which are neighbours. */
+const groups = computed(() => {
+  const found: { key: string; label: string; entries: Entry[] }[] = []
+  for (const entry of props.entries) {
+    const day = props.byDay ? loggedDay(entry.logged_at, entry.logged_precision) : { key: '', label: '' }
+    const last = found.at(-1)
+    if (last && last.key === day.key) last.entries.push(entry)
+    else found.push({ ...day, entries: [entry] })
+  }
+  return found
+})
+
+const SUBJECT_PARTS = ['season', 'episode', 'volume', 'chapter', 'disc', 'track'] as const
+
+/** "season 2, episode 4": the parts the contract knows, in its order. */
 function subject(ref: SubjectRef | null | undefined): string {
   if (!ref) return ''
-  const bits: string[] = []
-  if (ref.season !== undefined) bits.push(`season ${ref.season}`)
-  if (ref.episode !== undefined) bits.push(`episode ${ref.episode}`)
-  if (ref.volume !== undefined) bits.push(`volume ${ref.volume}`)
-  if (ref.chapter !== undefined) bits.push(`chapter ${ref.chapter}`)
-  if (ref.disc !== undefined) bits.push(`disc ${ref.disc}`)
-  if (ref.track !== undefined) bits.push(`track ${ref.track}`)
-  return bits.join(', ')
+  return SUBJECT_PARTS.filter((part) => ref[part] !== undefined).map((part) => `${part} ${ref[part]}`).join(', ')
+}
+
+/** Everything known about where an entry came from and which part of the work it is about. */
+function details(entry: Entry): string {
+  return [
+    props.showWork ? ENTRY_KINDS[entry.kind] : '',
+    providerName(entry.provider_id),
+    subject(entry.subject_ref),
+    entry.progress?.value === undefined ? '' : `${entry.progress.value} ${entry.progress.unit ?? ''}`.trim(),
+    entry.deleted_at ? 'removed upstream' : '',
+  ].filter(Boolean).join(' · ')
 }
 </script>
 
 <template>
-  <ul class="entries">
-    <li v-for="entry in props.entries" :key="entry.id" class="entry">
-      <!-- The API supplies a local cache path. The adjacent title makes the artwork decorative;
-           Work.vue already shows its poster above the entry list. -->
-      <img
-        v-if="props.showWork && entry.work?.image"
-        class="entry__art"
-        :src="thumbnail(entry.work.image)"
-        alt=""
-        width="40"
-        height="60"
-        loading="lazy"
-        decoding="async"
-      />
-      <div class="entry__body">
-        <p class="entry__title">
-          <RouterLink
-            v-if="props.showWork"
-            :to="{ name: 'work', params: { id: entry.work_id } }"
+  <div :class="['days', { 'days--by-day': byDay }]">
+    <section v-for="group in groups" :key="`${group.key}-${group.entries[0]!.id}`">
+      <h2 v-if="byDay" class="day">{{ group.label }}</h2>
+      <ul class="entries">
+        <li v-for="entry in group.entries" :key="entry.id" class="entry">
+          <CoverArt
+            v-if="showWork"
+            class="entry__cover"
+            :title="entry.work?.title ?? ''"
+            :type="entry.work?.media_type ?? 'other'"
+            :image="entry.work?.image"
+            small
+          />
+          <div class="entry__body">
+            <p class="entry__title">
+              <template v-if="showWork">
+                <RouterLink :to="{ name: 'work', params: { id: entry.work_id } }">{{ entry.work?.title ?? 'Untitled work' }}</RouterLink>
+                <span v-if="entry.work?.release_year" class="entry__year">{{ ` ${entry.work.release_year}` }}</span>
+              </template>
+              <template v-else>{{ ENTRY_KINDS[entry.kind] }}</template>
+            </p>
+            <p v-if="showWork && entry.work?.creators?.length" class="entry__by">
+              <CreatorNames :creators="entry.work.creators" />
+            </p>
+          </div>
+          <p v-if="entry.rating || entry.is_liked || entry.has_review" class="entry__opinion">
+            <RatingText v-if="entry.rating" :rating="entry.rating" />
+            <span v-if="entry.is_liked" class="entry__liked" title="Liked"><AppIcon name="heart" filled /><span class="visually-hidden">Liked</span></span>
+            <span v-if="entry.has_review" title="Reviewed"><AppIcon name="review" /><span class="visually-hidden">Reviewed</span></span>
+          </p>
+          <p class="entry__details">{{ details(entry) }}</p>
+          <p class="entry__when"><LoggedAt :at="entry.logged_at" :precision="entry.logged_precision" :time-only="byDay" /></p>
+          <button
+            v-if="deletable && !entry.deleted_at"
+            type="button"
+            class="entry__delete"
+            :aria-label="`Delete the “${ENTRY_KINDS[entry.kind]}” entry from ${providerName(entry.provider_id)} on ${entry.logged_at.slice(0, 10)}`"
+            @click="emit('delete', entry)"
           >
-            {{ entry.work?.title ?? 'Untitled work' }}
-          </RouterLink>
-          <span v-else>{{ ENTRY_KINDS[entry.kind] }}</span>
-          <span v-if="entry.work?.release_year" class="muted"> ({{ entry.work.release_year }})</span>
-        </p>
-        <p class="entry__meta">
-          <LoggedAt :at="entry.logged_at" :precision="entry.logged_precision" />
-          <span aria-hidden="true"> · </span>
-          <span v-if="props.showWork">{{ ENTRY_KINDS[entry.kind] }}<span aria-hidden="true"> · </span></span>
-          <span>{{ providerName(entry.provider_id) }}</span>
-          <template v-if="subject(entry.subject_ref)">
-            <span aria-hidden="true"> · </span>{{ subject(entry.subject_ref) }}
-          </template>
-          <template v-if="entry.progress?.value !== undefined">
-            <span aria-hidden="true"> · </span>{{ entry.progress.value }} {{ entry.progress.unit }}
-          </template>
-          <template v-if="entry.deleted_at">
-            <span aria-hidden="true"> · </span><span class="muted">removed upstream</span>
-          </template>
-        </p>
-      </div>
-      <button
-        v-if="props.deletable && !entry.deleted_at"
-        type="button"
-        class="entry__delete"
-        :aria-label="`Delete the “${ENTRY_KINDS[entry.kind]}” entry from ${providerName(entry.provider_id)} on ${entry.logged_at.slice(0, 10)}`"
-        @click="emit('delete', entry)"
-      >
-        Delete
-      </button>
-    </li>
-  </ul>
+            Delete
+          </button>
+        </li>
+      </ul>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.entries {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.days {
+  /* Room for a full date and time, or under a day heading for the time alone. */
+  --when: 13.5rem;
+
+  display: grid;
+  gap: var(--space-6);
 }
 
-/* Rows, not cards: this list lives inside a Bento card, so each row is a hairline-separated line
-   rather than another rounded surface. The hover wash bleeds into the card padding so the text
-   column stays aligned with the tile heading. */
+.days--by-day {
+  --when: 4.75rem;
+}
+
+.day {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 1rem;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row's columns are fixed apart from the title, so ratings, sources, and times line up down the
+   page. */
 .entry {
-  /* Flex rather than grid: with no poster the body is the only item, so no empty column indents
-     rows that have no artwork. */
-  display: flex;
-  gap: var(--space-3);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 7rem 13rem var(--when);
   align-items: center;
-  margin: 0 calc(-1 * var(--space-3));
-  padding: var(--space-3);
-  border-radius: var(--radius);
-  transition: background var(--fast) ease-out;
+  column-gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+/* A sixth column, only where it is used: an empty one would still take up its gap. */
+.entry:has(> .entry__delete) {
+  grid-template-columns: auto minmax(0, 1fr) 7rem 13rem var(--when) auto;
 }
 
 .entry + .entry {
-  position: relative;
-}
-
-.entry + .entry::before {
-  content: '';
-  position: absolute;
-  inset: 0 var(--space-3) auto;
   border-top: 1px solid var(--border);
 }
 
-.entry:hover {
-  background: color-mix(in srgb, var(--ctp-surface0) 55%, transparent);
+.entry p {
+  margin: 0;
 }
 
-.entry:hover::before,
-.entry:hover + .entry::before {
-  border-color: transparent;
+.entry__cover {
+  grid-column: 1;
 }
 
 .entry__body {
+  grid-column: 2;
   min-width: 0;
 }
 
-/* Sized in the markup too, so a row does not reflow when the bytes land. The placeholder the API
-   returns on a cache miss is a 1x1 GIF, which object-fit stretches to the same box. */
-.entry__art {
-  flex: none;
-  width: 40px;
-  height: 60px;
-  object-fit: cover;
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+.entry__title {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.entry__year {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.entry__by,
+.entry__details,
+.entry__when {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.entry__opinion {
+  display: flex;
+  grid-column: 3;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.entry__opinion > :not(.rating) {
+  display: flex;
+  color: var(--text-muted);
+}
+
+.entry__opinion > .entry__liked:not(.rating) {
+  color: var(--ctp-red);
+}
+
+.entry__details {
+  grid-column: 4;
+}
+
+.entry__when {
+  grid-column: 5;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .entry__delete {
-  flex: none;
-  margin-left: auto;
+  grid-column: 6;
 }
 
-.entry__title {
-  margin: 0;
-  font-weight: 600;
-}
+@media (max-width: 48rem) {
+  .entry,
+  .entry:has(> .entry__delete) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
 
-.entry__meta {
-  margin: 0.15rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
+  .entry__cover {
+    grid-row: 1 / span 2;
+  }
+
+  .entry__opinion {
+    grid-row: 1;
+  }
+
+  .entry__details {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .entry__when {
+    grid-row: 2;
+    grid-column: 3;
+  }
+
+  .entry__delete {
+    grid-row: 3;
+    grid-column: 2 / span 2;
+    justify-self: start;
+  }
 }
 </style>

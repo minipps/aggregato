@@ -102,6 +102,8 @@ export interface SubjectRef {
 export interface Rating {
   raw: number | null
   scale_id: string | null
+  /** The highest rating the scale has. */
+  scale_max?: number | null
   normalized: number | null
 }
 
@@ -110,6 +112,12 @@ export interface ExternalId {
   value: string
   source: string
   confidence: Confidence
+}
+
+/** A creator named beside a work's title. */
+export interface CreatorRef {
+  id: string
+  name: string
 }
 
 export interface Work {
@@ -124,6 +132,10 @@ export interface Work {
   image?: string | null
   entry_count?: number
   providers?: string[]
+  /** The few it is known by, not every credit. */
+  creators?: CreatorRef[]
+  /** The best rating of the work itself. */
+  rating?: Rating | null
 }
 
 export interface Entry {
@@ -136,6 +148,9 @@ export interface Entry {
   logged_precision: LoggedPrecision
   subject_ref?: SubjectRef | null
   progress?: { value?: number; unit?: string } | null
+  rating?: Rating | null
+  is_liked?: boolean | null
+  has_review?: boolean
   ingested_at?: string
   deleted_at?: string | null
 }
@@ -155,6 +170,8 @@ export interface Opinion {
 
 export interface Credit {
   id: number
+  work_id: string
+  work_title: string
   creator_id: string
   creator_name?: string
   role: Role
@@ -396,6 +413,30 @@ export interface IngestFailure {
 }
 
 /** Query parameters of `GET /entries` that the log view exposes. */
+type SortOrder = 'asc' | 'desc'
+
+export interface WorkQuery {
+  media_type?: MediaType
+  media_family?: MediaFamily
+  provider?: string
+  creator?: string
+  role?: Role
+  q?: string
+  sort?: 'created_at' | 'last_logged_at' | 'title' | 'release_year' | 'score'
+  order?: SortOrder
+  limit?: number
+}
+
+export interface CreatorQuery {
+  media_type?: MediaType
+  media_family?: MediaFamily
+  role?: Role
+  q?: string
+  sort?: 'created_at' | 'name' | 'logged_count'
+  order?: SortOrder
+  limit?: number
+}
+
 export interface EntryQuery {
   media_type?: MediaType
   media_family?: MediaFamily
@@ -405,6 +446,9 @@ export interface EntryQuery {
   status?: 'completed'
   from?: string
   to?: string
+  score_min?: number
   q?: string
+  sort?: 'logged_at' | 'ingested_at' | 'score'
+  order?: SortOrder
   limit?: number
 }

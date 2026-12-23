@@ -32,12 +32,13 @@ describe('EntryList artwork', () => {
     expect(img.attributes('src')).toBe('/api/v1/media/image/abc123?size=thumbnail')
   })
 
-  it('renders no img when the work has no artwork', () => {
+  it('fills the place of artwork that is missing', () => {
     const wrapper = mount(EntryList, {
       props: { entries: [entry({ image: null })] },
       global: { stubs },
     })
     expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('.cover__blank').exists()).toBe(true)
   })
 
   // Work.vue shows its own poster above the entry list; repeating it per row is noise.
@@ -53,6 +54,39 @@ describe('EntryList artwork', () => {
   it('keeps the thumbnail out of the accessibility tree', () => {
     const wrapper = mount(EntryList, { props: { entries: [entry()] }, global: { stubs } })
     expect(wrapper.find('img').attributes('alt')).toBe('')
+  })
+})
+
+describe('EntryList rows', () => {
+  it('says who made the work and how the entry was rated', () => {
+    const rated = {
+      ...entry({ creators: [{ id: 'c1', name: 'Ann' }, { id: 'c2', name: 'Bo' }] }),
+      rating: { raw: 4.5, scale_id: 'stars', scale_max: 5, normalized: 89 },
+      is_liked: true,
+      has_review: true,
+    } as Entry
+    const wrapper = mount(EntryList, {
+      props: { entries: [rated] },
+      global: { stubs: { LoggedAt: true, RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    expect(wrapper.get('.entry__by').text()).toBe('Ann, Bo')
+    expect(wrapper.get('.rating').text()).toContain('out of 5')
+    expect(wrapper.text()).toContain('Liked')
+    expect(wrapper.text()).toContain('Reviewed')
+  })
+
+  it('gathers neighbouring entries of one day under one heading', () => {
+    const on = (id: number, logged_at: string) =>
+      ({ ...entry(), id, logged_at, logged_precision: 'day' }) as Entry
+    const wrapper = mount(EntryList, {
+      props: {
+        entries: [on(1, '2020-03-14T00:00:00Z'), on(2, '2020-03-14T00:00:00Z'), on(3, '2020-03-12T00:00:00Z')],
+        byDay: true,
+      },
+      global: { stubs },
+    })
+    expect(wrapper.findAll('h2').map((day) => day.text())).toEqual(['Saturday, March 14, 2020', 'Thursday, March 12, 2020'])
+    expect(wrapper.findAll('section').map((day) => day.findAll('li').length)).toEqual([2, 1])
   })
 })
 
