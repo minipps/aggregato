@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import batched
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import case, select, update
@@ -41,7 +41,8 @@ from aggregato.ingest.failures import capture_failure
 from aggregato.ingest.normalize_replay import records_needing_replay
 from aggregato.ingest.resolve_queue import close_settled_questions
 from aggregato.ingest.writer import WriteContext, ensure_rating_scales, infer_deletes, write_batches
-from aggregato.providers.registry import ProviderInfo, discover_providers
+from aggregato.providers.registry import ProviderInfo, find_provider
+from aggregato.providers.settings import split_settings
 from aggregato.sync.errors import action_required, schedules_retry
 from aggregato.sync.jobs import (
     claim_import,
@@ -195,104 +196,15 @@ async def _remove_import_file(path: Path) -> None:
 
 async def _provider_settings(
     engine: AsyncEngine, config: Config, provider_id: str
-) -> dict[str, object]:
-    """Read an operator's saved web settings, falling back to startup configuration.
+) -> dict[str, Any]:
+    """Read the settings the provider should run with.
 
-    The database row is the mutable configuration layer. It is read immediately before spawning
-    the child so a web edit takes effect on the next scheduled run without restarting the worker.
-    Empty rows are the legacy/never-configured state and retain the YAML/environment settings.
+    Called immediately before spawning the child, so an edit on the web takes effect on the next
+    run without restarting the worker.
     """
     async with transaction(engine) as conn:
-        stored = (
-            await conn.execute(select(providers.c.config).where(providers.c.id == provider_id))
-        ).scalar_one_or_none()
-    if isinstance(stored, dict) and stored:
-        return dict(stored)
-    fallback = config.providers.get(provider_id)
-    return dict(fallback.settings) if fallback is not None else {}
-
-
-def _provider_info(provider_id: str, provider_dir: Path | None) -> ProviderInfo:
-    for info in discover_providers(provider_dir):
-        if info.id == provider_id:
-            return info
-    raise LookupError(f"no provider with id {provider_id!r} is installed")
-
-
-def _public_provider_settings(
-    schema: dict[str, object], settings: dict[str, object]
-) -> dict[str, object]:
-    public, _ = _split_provider_settings(schema, settings)
-    return public
-
-
-def _secret_provider_settings(
-    schema: dict[str, object], settings: dict[str, object]
-) -> dict[str, str]:
-    _, secrets = _split_provider_settings(schema, settings)
-    return secrets
-
-
-def _split_provider_settings(
-    schema: dict[str, object], settings: dict[str, object], prefix: str = ""
-) -> tuple[dict[str, object], dict[str, str]]:
-    properties = _schema_properties(schema)
-    public: dict[str, object] = {}
-    secrets: dict[str, str] = {}
-    for key, value in settings.items():
-        node = properties.get(key, {})
-        path = f"{prefix}.{key}" if prefix else key
-        if _schema_secret(key, node):
-            secrets[path] = str(value)
-        elif isinstance(value, dict) and isinstance(node, dict):
-            nested_public, nested_secrets = _split_provider_settings(node, value, path)
-            public[key] = nested_public
-            secrets.update(nested_secrets)
-        else:
-            public[key] = value
-    return public, secrets
-
-
-def _schema_properties(schema: dict[str, object]) -> dict[str, dict[str, object]]:
-    properties: dict[str, dict[str, object]] = {}
-    for candidate in _schema_variants(schema):
-        value = candidate.get("properties")
-        if isinstance(value, dict):
-            properties.update(
-                {key: child for key, child in value.items() if isinstance(child, dict)}
-            )
-    return properties
-
-
-def _schema_variants(schema: dict[str, object]) -> list[dict[str, object]]:
-    variants = [schema]
-    for key in ("anyOf", "oneOf", "allOf"):
-        value = schema.get(key)
-        if isinstance(value, list):
-            variants.extend(child for child in value if isinstance(child, dict))
-    return variants
-
-
-def _schema_secret(name: str, schema: dict[str, object]) -> bool:
-    normalized = name.lower().replace("-", "_")
-    return normalized in {
-        "access_token",
-        "api_key",
-        "apikey",
-        "client_secret",
-        "credential",
-        "key",
-        "password",
-        "private_key",
-        "secret",
-        "session_cookie",
-        "token",
-    } or any(
-        bool(candidate.get("writeOnly"))
-        or candidate.get("format") == "password"
-        or candidate.get("x-aggregato-public") is False
-        for candidate in _schema_variants(schema)
-    )
+        saved = await conn.scalar(select(providers.c.config).where(providers.c.id == provider_id))
+    return config.settings_in_force(provider_id, saved)
 
 
 async def run_once(
@@ -361,7 +273,9 @@ async def run_once(
     )
 
     try:
-        provider = _provider_info(provider_id, config.provider_dir)
+        provider = find_provider(provider_id, config.provider_dir)
+        if provider is None:
+            raise LookupError(f"no provider with id {provider_id!r} is installed")
         provider_settings = await _provider_settings(engine, config, provider_id)
         return await _run_opened(
             engine,
@@ -493,13 +407,12 @@ async def _run_opened(
     check_restore_enabled: bool | None,
 ) -> RunOutcome:
     """Execute the post-insertion portion of a run."""
-    public_settings = _public_provider_settings(provider.config_schema, provider_settings)
-    secret_settings = _secret_provider_settings(provider.config_schema, provider_settings)
+    settings, credentials = split_settings(provider.config_schema, provider_settings)
     request = RunRequest(
         provider_id=provider_id,
         mode=mode,
-        config=public_settings,
-        secrets=secret_settings,
+        config=settings,
+        secrets=credentials,
         provider_dir=config.provider_dir,
         host_state_dir=config.data_dir / "http-host-state",
     )

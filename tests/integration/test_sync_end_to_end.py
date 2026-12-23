@@ -489,7 +489,7 @@ async def test_host_failure_after_run_creation_is_finalized(
     def fail_provider_info(*_: object) -> object:
         raise RuntimeError("provider metadata unavailable")
 
-    monkeypatch.setattr("aggregato.sync.dispatch._provider_info", fail_provider_info)
+    monkeypatch.setattr("aggregato.sync.dispatch.find_provider", fail_provider_info)
     outcome = await run_once(
         engine,
         config_for(FIXTURE),

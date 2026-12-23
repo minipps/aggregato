@@ -80,6 +80,11 @@ def discover_providers(drop_in_dir: Path | None = None) -> list[ProviderInfo]:
     return sorted(infos, key=lambda info: info.id)
 
 
+def find_provider(provider_id: str, drop_in_dir: Path | None = None) -> ProviderInfo | None:
+    """Return one installed provider's declaration, or ``None`` when nothing has that id."""
+    return next((info for info in discover_providers(drop_in_dir) if info.id == provider_id), None)
+
+
 def load_provider(provider_id: str, drop_in_dir: Path | None = None) -> Provider:
     """Import and return the provider object for ``provider_id``.
 

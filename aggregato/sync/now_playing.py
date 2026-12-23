@@ -21,11 +21,7 @@ from aggregato.domain.clock import SYSTEM_CLOCK, Clock
 from aggregato.domain.enums import Capability, ErrorClass, RunStatus
 from aggregato.images.cache import register_source_on_connection
 from aggregato.providers.registry import ProviderInfo, discover_providers
-from aggregato.sync.dispatch import (
-    _provider_settings,
-    _public_provider_settings,
-    _secret_provider_settings,
-)
+from aggregato.providers.settings import split_settings
 from aggregato.sync.retry import plan_after_failure
 from aggregato.sync.runner import RunOutcome, RunRequest, execute_run
 
@@ -122,7 +118,7 @@ class NowPlayingMonitor:
                 await conn.execute(
                     select(
                         providers.c.id,
-                        providers.c.enabled,
+                        providers.c.config,
                         provider_state.c.now_playing_next_poll_at,
                         provider_state.c.now_playing_config_fingerprint,
                         provider_state.c.now_playing_failures,
@@ -139,10 +135,10 @@ class NowPlayingMonitor:
         candidates: list[_Candidate] = []
         for row in rows:
             info = infos[row.id]
-            provider_config = self._config.providers.get(row.id)
-            if provider_config is not None and not provider_config.enabled:
+            configured = self._config.providers.get(row.id)
+            if configured is not None and not configured.enabled:
                 continue
-            settings = await _provider_settings(self._engine, self._config, row.id)
+            settings = self._config.settings_in_force(row.id, row.config)
             fingerprint = config_fingerprint(settings, info.schema_version)
             next_poll_at: datetime | None
             if row.now_playing_config_fingerprint != fingerprint:
@@ -156,12 +152,13 @@ class NowPlayingMonitor:
                 failures = int(row.now_playing_failures or 0)
 
             state = row.kv if isinstance(row.kv, dict) else {}
+            plain, credentials = split_settings(info.config_schema, settings)
             candidates.append(
                 _Candidate(
                     info=info,
                     provider_id=row.id,
-                    config=_public_provider_settings(info.config_schema, settings),
-                    secrets=_secret_provider_settings(info.config_schema, settings),
+                    config=plain,
+                    secrets=credentials,
                     state={str(key): str(value) for key, value in state.items()},
                     fingerprint=fingerprint,
                     failures=failures,

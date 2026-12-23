@@ -17,7 +17,9 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from tempfile import TemporaryDirectory
 
+import httpx2
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Text, cast, func, select
@@ -25,6 +27,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from aggregato.api.routes.settings import _payload_byte_length
+from aggregato.config import load_config
 from aggregato.db import migrate as migration_module
 from aggregato.db.engine import create_engine, transaction
 from aggregato.db.migrate import upgrade_to_head
@@ -65,10 +68,12 @@ from aggregato.domain.models import (
 from aggregato.domain.ratings import RatingScale
 from aggregato.ingest.split import split_creator
 from aggregato.ingest.writer import WriteContext, write_batches
+from aggregato.main import create_app
 from aggregato.sync.scheduler import claim, release
 from aggregato.worker import single_worker_lock
 
 NOW = datetime(2026, 8, 7, 12, 0, tzinfo=UTC)
+PROFILE = "https://www.goodreads.com/user/show/1-someone"
 PREVIOUS_REVISION = "0013"
 
 
@@ -231,6 +236,39 @@ async def _check_previous_revision_migration(url: str) -> None:
             await engine.dispose()
     finally:
         await _drop_database(url, database)
+
+
+async def _check_provider_actions(url: str) -> None:
+    """Everything an operator can do to a provider. Several of these lock rows, as SQLite cannot."""
+    token = "postgres-smoke-token"  # noqa: S105 - exists only for this check
+    with TemporaryDirectory() as data:
+        environment = {"AGGREGATO_TOKEN": token, "AGGREGATO_DATABASE_URL": url}
+        app = create_app(load_config({**environment, "AGGREGATO_DATA": data}), run_migrations=False)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://smoke/api/v1/providers/",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client,
+        ):
+            export = {"file": ("export.csv", b"Title,Author", "text/csv")}
+            for method, path, options, expected in (
+                ("PUT", "goodreads/config", {"json": {"profile_url": PROFILE}}, 200),
+                ("PATCH", "goodreads/config", {"json": {"profile_url": PROFILE}}, 200),
+                ("POST", "goodreads/check", {}, 202),
+                # The first request is still waiting for the worker.
+                ("POST", "goodreads/check", {}, 409),
+                ("POST", "goodreads/enable", {}, 200),
+                ("POST", "goodreads/sync", {"json": {"mode": "full"}}, 202),
+                ("GET", "goodreads/last-run", {}, 200),
+                ("POST", "goodreads/disable", {}, 200),
+                ("PUT", "fixture/config", {"json": {"path": "export.json"}}, 200),
+                ("POST", "fixture/enable", {}, 200),
+                ("POST", "fixture/import", {"files": export}, 202),
+            ):
+                response = await client.request(method, path, **options)
+                assert response.status_code == expected, (method, path, response.text)
 
 
 async def smoke(url: str) -> None:
@@ -540,6 +578,7 @@ async def smoke(url: str) -> None:
             assert provider.status == str(ProviderStatus.DEGRADED)
             assert provider.next_run_at is not None
             assert await conn.scalar(select(works.c.title).where(works.c.title == "Postgres Smoke"))
+        await _check_provider_actions(url)
     finally:
         await engine.dispose()
 

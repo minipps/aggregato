@@ -30,12 +30,14 @@ from aggregato.api.routes import (
     health,
     identity,
     images,
+    imports,
     now_playing,
     opinions,
     providers,
     resolution,
     runs,
     stats,
+    sync_requests,
     works,
 )
 from aggregato.api.routes import settings as settings_routes
@@ -128,6 +130,8 @@ def create_app(
     app.include_router(images.router, prefix=API_PREFIX)
     app.include_router(now_playing.router, prefix=API_PREFIX)
     app.include_router(providers.router, prefix=API_PREFIX)
+    app.include_router(sync_requests.router, prefix=API_PREFIX)
+    app.include_router(imports.router, prefix=API_PREFIX)
     app.include_router(runs.router, prefix=API_PREFIX)
     app.include_router(stats.router, prefix=API_PREFIX)
     app.include_router(export.router, prefix=API_PREFIX)

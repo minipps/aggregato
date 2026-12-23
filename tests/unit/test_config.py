@@ -235,3 +235,16 @@ def test_the_readonly_token_never_reaches_the_api_view(tmp_path: Path) -> None:
     )
     assert config.api.readonly_token is not None
     assert "readonly_token" not in config.public_dict()["api"]
+
+
+def test_saved_settings_replace_the_configured_ones_and_nothing_saved_keeps_them(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "config.yaml"
+    file.write_text(yaml.safe_dump({"providers": {"anilist": {"username": "from-file"}}}))
+    config = load_config({"AGGREGATO_TOKEN": "t"}, config_file=file)
+
+    assert config.settings_in_force("anilist", {"api_url": "x"}) == {"api_url": "x"}
+    for nothing in (None, {}):
+        assert config.settings_in_force("anilist", nothing) == {"username": "from-file"}
+        assert config.settings_in_force("koito", nothing) == {}

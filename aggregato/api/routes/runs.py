@@ -17,6 +17,7 @@ from aggregato.api.clock import now as request_now
 from aggregato.api.deps import AuthContext, require_auth, require_operator, require_websocket_auth
 from aggregato.api.errors import ProblemError, error_type
 from aggregato.api.pagination import clamp_limit
+from aggregato.api.provider_store import installed_provider
 from aggregato.api.queries import fetch_page
 from aggregato.api.schemas import PageResponse
 from aggregato.db.engine import transaction
@@ -105,6 +106,14 @@ class IngestFailure(BaseModel):
     resolved_at: datetime | None = None
 
 
+class LastRunView(BaseModel):
+    """The latest recorded run, without claiming that the API checked credentials."""
+
+    status: RunStatus | None = None
+    error_class: ErrorClass | None = None
+    detail: str | None = None
+
+
 class ReplayResult(BaseModel):
     replayed: bool = False
     queued: bool = False
@@ -188,6 +197,47 @@ async def provider_runs(
     return PageResponse(
         items=[_run(row, readonly=auth.readonly) for row in page.items],
         next_cursor=page.next_cursor,
+    )
+
+
+@router.get("/providers/{id}/last-run", response_model=LastRunView, tags=["providers"])
+async def latest_provider_run(
+    request: Request,
+    id: str,
+    auth: Annotated[AuthContext, Depends(require_auth)],
+) -> LastRunView:
+    """Report the provider's latest recorded run without contacting the platform.
+
+    A provider that has never run returns a null status with a "not yet known" detail. An actual
+    credential check, when needed, belongs in a durable worker request and is intentionally not
+    hidden behind this read endpoint.
+    """
+    engine: AsyncEngine = request.app.state.engine
+    installed_provider(request, id)
+
+    async with transaction(engine) as conn:
+        row = (
+            await conn.execute(
+                select(sync_runs.c.status, sync_runs.c.error_class, sync_runs.c.error_message)
+                .where(
+                    sync_runs.c.provider_id == id,
+                    sync_runs.c.mode != str(FetchMode.CHECK),
+                )
+                .order_by(sync_runs.c.started_at.desc(), sync_runs.c.id.desc())
+                .limit(1)
+            )
+        ).first()
+
+    if row is None:
+        return LastRunView(detail="this provider has not run yet")
+    status = RunStatus(row.status)
+    detail = row.error_message
+    if detail is None and status is RunStatus.SUCCESS:
+        detail = "last run completed without an error"
+    return LastRunView(
+        status=status,
+        error_class=ErrorClass(row.error_class) if row.error_class else None,
+        detail=None if auth.readonly else detail,
     )
 
 

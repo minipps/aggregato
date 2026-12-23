@@ -43,6 +43,7 @@ from aggregato.domain.models import (
     RawRecord,
 )
 from aggregato.providers.manifest import BUNDLED_MANIFESTS
+from aggregato.providers.registry import find_provider
 from aggregato.sync.dispatch import run_once
 from aggregato.sync.protocol import FailureMessage
 from aggregato.sync.runner import RunOutcome, RunRequest
@@ -276,9 +277,11 @@ async def test_full_run_guard_checks_failures_even_without_a_failed_count(
             )
         ],
     )
+    fixture = find_provider("fixture")
+    assert fixture is not None
     await dispatch_module._apply_full_run_guards(
         engine,
-        provider=dispatch_module._provider_info("fixture", None),
+        provider=fixture,
         provider_id="fixture",
         mode=FetchMode.FULL,
         outcome=outcome,
