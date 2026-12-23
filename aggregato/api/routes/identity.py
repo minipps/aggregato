@@ -18,7 +18,7 @@ from aggregato.api.errors import ProblemError
 from aggregato.api.pagination import clamp_limit
 from aggregato.api.queries import aware, fetch_page
 from aggregato.api.schemas import PageResponse
-from aggregato.db.engine import transaction
+from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import creators, merge_log, resolution_queue, works
 from aggregato.domain.enums import ResolutionDecision, ResolutionSubject
 from aggregato.ingest.merge import merge_creators, merge_works
@@ -59,7 +59,7 @@ class MergeLogEntry(BaseModel):
 @router.post("/works/{id}/merge", response_model=MergeLogEntry)
 async def merge_work(request: Request, id: uuid.UUID, body: MergeRequest) -> MergeLogEntry:
     try:
-        async with transaction(request.app.state.engine) as conn:
+        async with write_transaction(request.app.state.engine) as conn:
             row = await merge_works(
                 conn, winner_id=id, loser_ids=body.loser_ids, now=request_now(request)
             )
@@ -71,7 +71,7 @@ async def merge_work(request: Request, id: uuid.UUID, body: MergeRequest) -> Mer
 @router.post("/creators/{id}/merge", response_model=MergeLogEntry)
 async def merge_creator(request: Request, id: uuid.UUID, body: MergeRequest) -> MergeLogEntry:
     try:
-        async with transaction(request.app.state.engine) as conn:
+        async with write_transaction(request.app.state.engine) as conn:
             row = await merge_creators(
                 conn, winner_id=id, loser_ids=body.loser_ids, now=request_now(request)
             )
@@ -83,7 +83,7 @@ async def merge_creator(request: Request, id: uuid.UUID, body: MergeRequest) -> 
 @router.post("/creators/{id}/split", response_model=MergeLogEntry)
 async def split_creator_route(request: Request, id: uuid.UUID, body: SplitRequest) -> MergeLogEntry:
     try:
-        async with transaction(request.app.state.engine) as conn:
+        async with write_transaction(request.app.state.engine) as conn:
             row = await split_creator(
                 conn,
                 creator_id=id,
@@ -129,7 +129,7 @@ async def undo(request: Request, id: int) -> dict[str, bool]:
     later operation has to be undone first.
     """
     try:
-        async with transaction(request.app.state.engine) as conn:
+        async with write_transaction(request.app.state.engine) as conn:
             await undo_operation(conn, id, now=request_now(request))
     except LookupError as exc:
         raise ProblemError(404, "Not Found", str(exc)) from exc
