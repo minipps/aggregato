@@ -17,7 +17,7 @@ from aggregato.api.pagination import clamp_limit
 from aggregato.api.queries import fetch_page
 from aggregato.api.routes.identity import MergeLogEntry, merge_log_entry
 from aggregato.api.schemas import PageResponse
-from aggregato.db.engine import transaction
+from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import merge_log, provider_items, resolution_queue
 from aggregato.domain.enums import ResolutionDecision, ResolutionSubject
 from aggregato.ingest.identity import follow_merges, merge_successors
@@ -89,7 +89,7 @@ async def decide(request: Request, id: int, body: DecisionRequest) -> MergeLogEn
         raise ProblemError(409, "Conflict", "target_id is required for a linked decision.")
     if body.decision != ResolutionDecision.LINKED and body.target_id is not None:
         raise ProblemError(409, "Conflict", "target_id is only valid for a linked decision.")
-    async with transaction(request.app.state.engine) as conn:
+    async with write_transaction(request.app.state.engine) as conn:
         item = (
             await conn.execute(select(resolution_queue).where(resolution_queue.c.id == id))
         ).first()

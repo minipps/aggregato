@@ -28,7 +28,7 @@ from aggregato.domain.clock import SYSTEM_CLOCK, Clock
 from aggregato.logging import configure_logging
 from aggregato.sync.dispatch import build_dispatch
 from aggregato.sync.now_playing import NowPlayingMonitor
-from aggregato.sync.scheduler import Scheduler, max_concurrent_runs, recover_interrupted_runs
+from aggregato.sync.scheduler import Scheduler, recover_interrupted_runs
 
 log = logging.getLogger(__name__)
 _WORKER_LOCK_KEY = 482901737
@@ -120,7 +120,6 @@ async def serve(config: Config, *, clock: Clock = SYSTEM_CLOCK) -> None:
                 engine,
                 clock=clock,
                 dispatch=build_dispatch(engine, config, clock=clock),
-                max_concurrent=max_concurrent_runs(config.database_url),
                 provider_dir=config.provider_dir,
             )
             retention_task = asyncio.create_task(

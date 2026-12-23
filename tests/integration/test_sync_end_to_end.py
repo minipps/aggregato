@@ -49,12 +49,9 @@ from aggregato.sync.dispatch import (
 from aggregato.sync.jobs import ImportLease, claim_import, claim_replay, finish_import
 from aggregato.sync.runner import RunOutcome
 from aggregato.sync.scheduler import (
-    DEFAULT_MAX_CONCURRENT_RUNS,
-    SQLITE_MAX_CONCURRENT_RUNS,
     Scheduler,
     claim,
     due_providers,
-    max_concurrent_runs,
     recover_interrupted_runs,
 )
 
@@ -847,16 +844,6 @@ async def test_a_failed_run_leaves_the_cursor_alone(engine: AsyncEngine) -> None
 # --- The scheduler loop dispatches ------------------------------------------------------------
 
 
-def test_sqlite_runs_are_serialized_but_server_databases_keep_parallelism() -> None:
-    """A post-restart backlog must not overlap SQLite writers."""
-    assert (
-        max_concurrent_runs("sqlite+aiosqlite:///data/aggregato.db") == SQLITE_MAX_CONCURRENT_RUNS
-    )
-    assert max_concurrent_runs("postgresql+asyncpg://user:secret@db/aggregato") == (
-        DEFAULT_MAX_CONCURRENT_RUNS
-    )
-
-
 async def test_the_scheduler_dispatches_a_due_provider(engine: AsyncEngine) -> None:
     await enable_fixture(engine)
     dispatched: list[str] = []
@@ -893,7 +880,7 @@ async def test_the_scheduler_does_not_claim_beyond_available_slots(
         engine,
         dispatch=blocking_dispatch,
         clock=StepClock(),
-        max_concurrent=SQLITE_MAX_CONCURRENT_RUNS,
+        max_concurrent=1,
     )
     try:
         assert await scheduler.poll_once() == 1
