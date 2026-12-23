@@ -989,3 +989,43 @@ def test_0023_gives_each_work_to_its_first_item_and_a_merged_one_to_its_own(tmp_
         orphan: ("Film", 1999, None),
     }
     assert items == owners
+
+
+def test_0024_reopens_only_questions_the_operator_did_not_decide(tmp_path: Path) -> None:
+    db = tmp_path / "aggregato.db"
+    config = _config(_url(db))
+    command.upgrade(config, "0023")
+    ignored, swept, undone_then_swept, linked, still_open = 1, 2, 3, 4, 5
+    with closing(sqlite3.connect(db)) as conn:
+        for queue_id, decision in (
+            (ignored, "ignored"),
+            (swept, "ignored"),
+            (undone_then_swept, "ignored"),
+            (linked, "linked"),
+            (still_open, None),
+        ):
+            conn.execute(
+                "INSERT INTO resolution_queue (id, subject, provider_id, candidates, proposed,"
+                " created_at, decided_at, decision) VALUES (?, 'creator', 'fixture', '[]', '{}',"
+                " '2026-01-01', ?, ?)",
+                (queue_id, "2026-01-02" if decision else None, decision),
+            )
+        for queue_id, undone_at in ((ignored, None), (undone_then_swept, "2026-01-03")):
+            conn.execute(
+                "INSERT INTO merge_log (subject, operation, winner_id, loser_ids, performed_at,"
+                " undone_at, snapshot) VALUES ('creator', 'merge', ?, '[]', '2026-01-02', ?, ?)",
+                ("a" * 32, undone_at, json.dumps({"resolution_queue": [{"id": queue_id}]})),
+            )
+        conn.commit()
+
+    command.upgrade(config, "head")
+
+    with closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT id, decided_at, decision FROM resolution_queue").fetchall()
+    assert {row[0]: row[1:] for row in rows} == {
+        ignored: ("2026-01-02", "ignored"),
+        swept: (None, None),
+        undone_then_swept: (None, None),
+        linked: ("2026-01-02", "linked"),
+        still_open: (None, None),
+    }

@@ -12,15 +12,19 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
+from itertools import batched
 from pathlib import Path
+from typing import Final
+from weakref import WeakKeyDictionary
 
 from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aggregato.config import Config
-from aggregato.db.engine import transaction
+from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import provider_state, providers, sync_runs
 from aggregato.domain.clock import SYSTEM_CLOCK, Clock
 from aggregato.domain.enums import (
@@ -35,7 +39,7 @@ from aggregato.domain.enums import (
 from aggregato.domain.models import Cursor, RawRecord
 from aggregato.ingest.failures import capture_failure
 from aggregato.ingest.normalize_replay import records_needing_replay
-from aggregato.ingest.resolve_queue import supersede_stale_open_items
+from aggregato.ingest.resolve_queue import close_settled_questions
 from aggregato.ingest.writer import WriteContext, ensure_rating_scales, infer_deletes, write_batches
 from aggregato.providers.registry import ProviderInfo, discover_providers
 from aggregato.sync.errors import action_required, schedules_retry
@@ -63,6 +67,17 @@ log = logging.getLogger(__name__)
 
 # Keep each replay child well below its protocol caps so a large archive spans committed batches.
 _REPLAY_BATCH_RECORDS = min(1_000, MAX_REPLAY_RECORDS)
+
+INGEST_BATCH_RECORDS: Final = 200
+"""How many records one transaction writes: about a second's work on a small server."""
+
+_SQLITE_WRITE_GAP_SECONDS: Final = 0.1
+"""How long to leave the database free between batches.
+
+A waiting SQLite writer does not queue; it checks again at most every tenth of a second.
+"""
+
+_ingest_turns: WeakKeyDictionary[AsyncEngine, asyncio.Lock] = WeakKeyDictionary()
 
 
 def build_dispatch(
@@ -540,6 +555,9 @@ async def _run_opened(
             run_id=run_id,
             now=now,
             replace_existing=True,
+            on_commit=lambda written, failed: progress.record_ingest(
+                items_written=replay_written + written, items_failed=replay_failed + failed
+            ),
         )
         replay_written += written
         replay_failed += failed
@@ -625,8 +643,17 @@ async def _run_opened(
         else (len(outcome.records) + len(outcome.failures))
     )
     await progress.set_phase(RunPhase.INGESTING, total=progress.progress_total)
+    rejected_earlier = replay_failed + replay_skipped
     written, failed = await _ingest(
-        engine, provider, outcome, provider_id=provider_id, run_id=run_id, now=now
+        engine,
+        provider,
+        outcome,
+        provider_id=provider_id,
+        run_id=run_id,
+        now=now,
+        on_commit=lambda written, failed: progress.record_ingest(
+            items_written=replay_written + written, items_failed=rejected_earlier + failed
+        ),
     )
     await progress.record_ingest(
         items_written=replay_written + written,
@@ -651,6 +678,8 @@ async def _run_opened(
         run_started_at=now,
         config=provider_settings,
     )
+    async with write_transaction(engine) as conn:
+        await close_settled_questions(conn, now=now)
     await _reschedule(
         engine,
         provider_id=provider_id,
@@ -963,42 +992,68 @@ async def _ingest(
     run_id: int,
     now: datetime,
     replace_existing: bool = False,
+    on_commit: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> tuple[int, int]:
-    """Write what the child produced, in one transaction.
+    """Write what the child produced, and return how many records were written and rejected.
 
     Called even when the run failed: records that arrived and validated are real, and throwing them
     away would turn a mid-run failure into data loss rather than a partial success.
+
+    Each batch commits on its own, so a long import never locks the operator out of a SQLite
+    database, and one interrupted halfway keeps what it wrote. That is safe because the cursor only
+    advances afterwards: the next run reads the same records again, and writing them twice changes
+    nothing. ``on_commit`` is told the totals so far after each batch.
     """
     scales = list(provider.rating_scales)
-    async with transaction(engine) as conn:
-        await ensure_rating_scales(conn, scales)
-        counts = await write_batches(
-            conn,
-            WriteContext(
-                provider_id=provider_id,
-                sync_run_id=run_id,
-                schema_version=provider.schema_version,
-                now=now,
-                rating_scales={scale.id: scale for scale in scales},
-            ),
-            outcome.records,
-            replace_existing=replace_existing,
-        )
-        # Records the CHILD could not normalize, stored with their payloads so a fixed provider can
-        # replay them. Distinct from records the writer rejected, which write_batches
-        # already captured.
-        for failure in outcome.failures:
-            await capture_failure(
-                conn,
-                provider_id=provider_id,
-                sync_run_id=run_id,
-                stage=IngestStage.NORMALIZE,
-                error=failure.error,
-                raw_payload=dict(failure.payload),
-                now=now,
-                native_id=failure.native_id,
-            )
-    return counts.written, counts.failed + len(outcome.failures)
+    context = WriteContext(
+        provider_id=provider_id,
+        sync_run_id=run_id,
+        schema_version=provider.schema_version,
+        now=now,
+        rating_scales={scale.id: scale for scale in scales},
+    )
+    written = 0
+    failed = len(outcome.failures)
+    on_sqlite = engine.dialect.name == "sqlite"
+    async with _ingest_turn(engine) if on_sqlite else nullcontext():
+        async with write_transaction(engine) as conn:
+            await ensure_rating_scales(conn, scales)
+            # Records the CHILD could not normalize, stored with their payloads so a fixed provider
+            # can replay them. Distinct from records the writer rejected, which write_batches
+            # captures.
+            for failure in outcome.failures:
+                await capture_failure(
+                    conn,
+                    provider_id=provider_id,
+                    sync_run_id=run_id,
+                    stage=IngestStage.NORMALIZE,
+                    error=failure.error,
+                    raw_payload=dict(failure.payload),
+                    now=now,
+                    native_id=failure.native_id,
+                )
+        for number, records in enumerate(
+            batched(outcome.records, INGEST_BATCH_RECORDS, strict=False)
+        ):
+            if number and on_sqlite:
+                await asyncio.sleep(_SQLITE_WRITE_GAP_SECONDS)
+            async with write_transaction(engine) as conn:
+                counts = await write_batches(
+                    conn, context, records, replace_existing=replace_existing
+                )
+            written += counts.written
+            failed += counts.failed
+            if on_commit is not None:
+                await on_commit(written, failed)
+    return written, failed
+
+
+def _ingest_turn(engine: AsyncEngine) -> asyncio.Lock:
+    """The lock that makes runs on one SQLite database write one after the other, in order.
+
+    SQLite would make them wait anyway, but by retrying, which can leave one waiting until it fails.
+    """
+    return _ingest_turns.setdefault(engine, asyncio.Lock())
 
 
 async def _reschedule(
@@ -1105,7 +1160,7 @@ async def _apply_full_run_guards(
     """Record the full-window baseline and permit tombstones only on a sane, opted-in full run."""
     if mode is not FetchMode.FULL or outcome.status is not RunStatus.SUCCESS:
         return False
-    async with transaction(engine) as conn:
+    async with write_transaction(engine) as conn:
         row = (
             await conn.execute(
                 select(provider_state.c.last_window_item_count).where(
@@ -1133,15 +1188,6 @@ async def _apply_full_run_guards(
             update(provider_state)
             .where(provider_state.c.provider_id == provider_id)
             .values(last_window_item_count=item_count)
-        )
-        # A full fetch regenerated every ambiguity this provider still emits. Preserve old queue
-        # rows for audit, but close them so historical imports cannot keep presenting stale
-        # candidates or duplicate decisions to the operator.
-        await supersede_stale_open_items(
-            conn,
-            provider_id=provider_id,
-            refreshed_at=run_started_at,
-            now=run_started_at,
         )
         capabilities = set(provider.capabilities)
         if (
