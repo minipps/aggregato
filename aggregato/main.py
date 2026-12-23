@@ -21,6 +21,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from aggregato.api.deps import CSRF_HEADER, register_auth, require_auth
 from aggregato.api.errors import register_error_handlers
+from aggregato.api.live import LiveSnapshots
 from aggregato.api.routes import (
     auth,
     creators,
@@ -97,6 +98,7 @@ def create_app(
         openapi_url=f"{API_PREFIX}/openapi.json",
     )
     app.state.clock = clock
+    app.state.live = LiveSnapshots()
 
     register_error_handlers(app)
     register_auth(app, config=settings, engine=engine)

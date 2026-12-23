@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -136,12 +134,7 @@ async def sync_socket(
     provider_id: str | None = None,
     lineage_id: uuid.UUID | None = None,
 ) -> None:
-    """Stream database-backed sync snapshots to a browser or another authenticated client.
-
-    The API and worker are separate processes, so this intentionally polls the durable row rather
-    than keeping an in-memory event bus.  A reconnect always receives a complete current snapshot,
-    and a worker restart cannot strand a websocket in an invented state.
-    """
+    """Stream database-backed sync snapshots to a browser or another authenticated client."""
     try:
         auth = await require_websocket_auth(websocket)
     except ProblemError:
@@ -151,37 +144,18 @@ async def sync_socket(
         await websocket.close(code=1008, reason="authentication required")
         return
 
-    await websocket.accept()
-    previous_state: str | None = None
-    try:
-        while True:
-            snapshot = await _snapshot(
-                websocket.app.state.engine,
-                generated_at=websocket.app.state.clock.now(),
-                provider_id=provider_id,
-                lineage_id=lineage_id,
-                readonly=auth.readonly,
-            )
-            state = json.dumps(
-                snapshot.model_dump(mode="json", exclude={"generated_at"}),
-                separators=(",", ":"),
-                sort_keys=True,
-            )
-            if state != previous_state:
-                payload = json.dumps(
-                    snapshot.model_dump(mode="json"), separators=(",", ":"), sort_keys=True
-                )
-                await websocket.send_text(payload)
-                previous_state = state
-            try:
-                async with asyncio.timeout(0.5):
-                    while (await websocket.receive())["type"] != "websocket.disconnect":
-                        pass
-            except TimeoutError:
-                continue
-            return
-    except (WebSocketDisconnect, RuntimeError, ConnectionError):
-        return
+    app = websocket.app
+    await app.state.live.stream(
+        websocket,
+        ("sync", provider_id, lineage_id, auth.readonly),
+        lambda: _snapshot(
+            app.state.engine,
+            generated_at=app.state.clock.now(),
+            provider_id=provider_id,
+            lineage_id=lineage_id,
+            readonly=auth.readonly,
+        ),
+    )
 
 
 @router.get("/providers/{id}/runs", response_model=PageResponse[SyncRun])
