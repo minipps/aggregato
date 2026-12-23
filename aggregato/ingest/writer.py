@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -28,7 +28,12 @@ from aggregato.db.schema import (
     work_credits,
     works,
 )
-from aggregato.db.search import SearchKind, index_document, rebuild_work_document
+from aggregato.db.search import (
+    SearchKind,
+    index_document,
+    rebuild_work_document,
+    unindex_reviews,
+)
 from aggregato.db.upsert import upsert_stmt
 from aggregato.domain.enums import Confidence, IngestStage
 from aggregato.domain.families import family_of
@@ -420,10 +425,7 @@ async def _retire_replay_derivatives(
         .where(opinions.c.provider_item_id == item_id, opinions.c.deleted_at.is_(None))
         .values(deleted_at=ctx.now)
     )
-    await conn.execute(
-        text("DELETE FROM search_index WHERE kind = :kind AND ref_id LIKE :ref_prefix"),
-        {"kind": str(SearchKind.REVIEW_TEXT), "ref_prefix": f"{item_id}:%"},
-    )
+    await unindex_reviews(conn, item_id)
     return {row.work_id} if row.work_id is not None else set()
 
 
