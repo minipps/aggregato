@@ -118,7 +118,7 @@ paths:
         - $ref: "#/components/parameters/mediaFamily"
         - name: q
           in: query
-          description: Full-text title search; every matching work id is considered before paging.
+          description: Title search. Each word typed matches words that start with it. Every matching work id is considered before paging.
           schema: { type: string }
         - { name: year, in: query, schema: { type: integer } }
         - $ref: "#/components/parameters/provider"
@@ -184,7 +184,7 @@ paths:
           schema: { type: boolean, default: false }
         - name: q
           in: query
-          description: Full-text search over titles and review text; every matching id is considered before paging.
+          description: Search over titles and review text. Each word typed matches words that start with it. Every matching id is considered before paging.
           schema: { type: string }
         - { name: sort, in: query, schema: { type: string, enum: [logged_at, ingested_at, score], default: logged_at } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }

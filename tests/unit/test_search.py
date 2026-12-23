@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Table, func, literal, or_, select, text
+from sqlalchemy import Table, event, func, literal, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -23,12 +23,14 @@ from aggregato.db.engine import create_engine, transaction
 from aggregato.db.schema import works
 from aggregato.db.search import (
     SearchKind,
-    _sanitize_sqlite_term,
+    _fts5_query,
+    _postgres_query,
     create_search_index,
     index_document,
     review_condition,
     search_condition,
     unindex_document,
+    unindex_reviews,
     work_title_condition,
 )
 
@@ -68,28 +70,24 @@ async def conn(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"),
+    ("raw", "fts5", "postgres"),
     [
-        ("dune", '"dune"'),
-        ("blade runner", '"blade" "runner"'),
-        # Bare boolean words are FTS5 operators. Quoted, they are just words to look for.
-        ("alien AND predator", '"alien" "AND" "predator"'),
-        ("this OR that", '"this" "OR" "that"'),
-        ("NEAR far", '"NEAR" "far"'),
-        # An unbalanced quote is a syntax error in raw FTS5.
-        ('the "quote', '"the" """quote"'),
-        # A prefix star would silently change the query's meaning.
-        ("dun*", '"dun*"'),
-        ("  spaced   out  ", '"spaced" "out"'),
+        ("dune", '"dune"*', "'dune':*"),
+        ("blade run", '"blade"* "run"*', "'blade':* & 'run':*"),
+        # Boolean words are operators in both grammars. Quoted, they are just words to look for.
+        ("this OR that", '"this"* "OR"* "that"*', "'this':* & 'OR':* & 'that':*"),
+        # An unbalanced quote is a syntax error in both.
+        ('the "quote', '"the"* """quote"*', "'the':* & '\"quote':*"),
+        ("it's", '"it\'s"*', "'it''s':*"),
+        ("back\\", '"back\\"*', "'back\\\\':*"),
+        ("  spaced   out  ", '"spaced"* "out"*', "'spaced':* & 'out':*"),
+        # An empty MATCH is an FTS5 syntax error; an empty phrase matches nothing.
+        ("   ", '""', ""),
     ],
 )
-def test_operator_input_becomes_a_literal_phrase(raw: str, expected: str) -> None:
-    assert _sanitize_sqlite_term(raw) == expected
-
-
-def test_an_empty_term_matches_nothing_rather_than_erroring() -> None:
-    # An empty MATCH is an FTS5 syntax error, and "" cannot appear in real text.
-    assert _sanitize_sqlite_term("   ") == '""'
+def test_operator_input_becomes_the_words_to_look_for(raw: str, fts5: str, postgres: str) -> None:
+    assert _fts5_query(raw) == fts5
+    assert _postgres_query(raw) == postgres
 
 
 # --- The SQLite implementation ----------------------------------------------------------------
@@ -115,6 +113,27 @@ async def test_search_ignores_diacritics(conn: AsyncConnection) -> None:
         conn, SearchKind.WORK_TITLE, "work-1", "Le Fabuleux Destin d'Amélie Poulain"
     )
     assert await _matching(conn, SearchKind.WORK_TITLE, "amelie") == ["work-1"]
+
+
+@requires_fts5
+@pytest.mark.parametrize(
+    ("typed", "title"),
+    [
+        ("danc", "Dancing Queen"),
+        ("danc que", "Dancing Queen"),
+        ("que danc", "Dancing Queen"),
+        ("bjo", "Björk: Volumen"),
+        ("spider-m", "Spider-Man"),
+        ("進撃", "進撃の巨人"),
+        ("alien - pred", "Alien vs. Predator"),
+    ],
+)
+async def test_the_beginning_of_each_word_is_enough(
+    conn: AsyncConnection, typed: str, title: str
+) -> None:
+    await index_document(conn, SearchKind.WORK_TITLE, "wanted", title)
+    await index_document(conn, SearchKind.WORK_TITLE, "other", "Abundance of Queues")
+    assert await _matching(conn, SearchKind.WORK_TITLE, typed) == ["wanted"]
 
 
 @requires_fts5
@@ -153,6 +172,44 @@ async def test_unindexing_removes_the_document(conn: AsyncConnection) -> None:
     await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Stalker")
     await unindex_document(conn, SearchKind.WORK_TITLE, "work-1")
     assert await _matching(conn, SearchKind.WORK_TITLE, "stalker") == []
+
+
+@requires_fts5
+async def test_unindexing_an_items_reviews_leaves_other_items_alone(conn: AsyncConnection) -> None:
+    for ref_id in ("17:0", "17:1", "1:7", "170:0", "7:17"):
+        await index_document(conn, SearchKind.REVIEW_TEXT, ref_id, "Stalker again")
+    await index_document(conn, SearchKind.WORK_TITLE, "17:0", "Stalker")
+
+    await unindex_reviews(conn, 17)
+
+    assert await _matching(conn, SearchKind.REVIEW_TEXT, "stalker") == ["1:7", "170:0", "7:17"]
+    assert await _matching(conn, SearchKind.WORK_TITLE, "stalker") == ["17:0"]
+    await index_document(conn, SearchKind.REVIEW_TEXT, "17:0", "Seen a third time")
+    assert await _matching(conn, SearchKind.REVIEW_TEXT, "third") == ["17:0"]
+
+
+@requires_fts5
+async def test_no_write_reads_the_whole_index(conn: AsyncConnection) -> None:
+    """A write that scans the index makes every sync slower as the archive grows."""
+    statements: list[tuple[str, tuple[object, ...]]] = []
+
+    def record(
+        _conn: object, _cursor: object, sql: str, parameters: tuple[object, ...], *_: object
+    ) -> None:
+        statements.append((sql, parameters))
+
+    event.listen(conn.sync_connection, "before_cursor_execute", record)
+    await index_document(conn, SearchKind.WORK_TITLE, "work-1", "Stalker")
+    await unindex_document(conn, SearchKind.WORK_TITLE, "work-1")
+    await unindex_reviews(conn, 17)
+    event.remove(conn.sync_connection, "before_cursor_execute", record)
+
+    assert len(statements) == 6
+    for sql, parameters in statements:
+        plan = (await conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}", parameters)).all()
+        for step in (row[3] for row in plan):
+            # FTS5 calls every access a scan, and marks a lookup by rowid with "=".
+            assert "SCAN" not in step or step.endswith("VIRTUAL TABLE INDEX 0:="), (sql, step)
 
 
 @requires_fts5
@@ -264,17 +321,15 @@ async def test_review_search_matches_provider_item_prefix(conn: AsyncConnection)
 # --- The Postgres implementation --------------------------------------------------------------
 
 
-def test_postgres_condition_compiles_and_uses_websearch_to_tsquery() -> None:
-    """websearch_to_tsquery is the one parser that never raises on malformed operator input."""
+def test_postgres_condition_compiles_to_a_tsquery_of_prefixes() -> None:
     from aggregato.db.schema import works
 
     condition = search_condition("postgresql", _as_text(works), SearchKind.WORK_TITLE, "dune")
     sql = str(condition.compile(dialect=postgresql.dialect()))
 
-    assert "websearch_to_tsquery" in sql
-    assert "tsv @@" in sql
-    # plainto_tsquery treats operators as text; this implementation uses web-style query syntax.
-    assert "plainto_tsquery" not in sql
+    # websearch_to_tsquery and plainto_tsquery cannot match the beginning of a word.
+    assert "tsv @@ to_tsquery('simple'" in sql
+    assert "'dune':*" in condition.compile(dialect=postgresql.dialect()).params.values()
 
 
 def test_postgres_title_condition_normalizes_uuid_text() -> None:

@@ -405,8 +405,11 @@ async def smoke(url: str) -> None:
             )
             assert asserted_creator == original_credit.creator_id
 
-            ref_ids = await matching_ref_ids(conn, SearchKind.WORK_TITLE, "postgres smoke")
-            assert ref_ids, "PostgreSQL tsvector search did not find the written work"
+            for term in ("postgres smoke", "smok POST"):
+                ref_ids = await matching_ref_ids(conn, SearchKind.WORK_TITLE, term)
+                assert ref_ids, f"PostgreSQL search for {term!r} did not find the written work"
+            for hostile in ("' \\ & | ! ( :* <->", "it's 'quoted", "back\\", "- ", " "):
+                await matching_ref_ids(conn, SearchKind.WORK_TITLE, hostile)
             payload = (
                 await conn.execute(
                     select(
