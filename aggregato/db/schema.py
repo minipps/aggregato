@@ -94,6 +94,10 @@ works = Table(
     # Platform payload only, never a URL we invented.
     Column("image_url", Text),
     Column("metadata", JSON_COL, nullable=False, server_default=text("'{}'")),
+    # The provider item whose resync may correct the title, year, and other canonical fields above;
+    # every other item only fills blanks. Not a foreign key: provider_items already references
+    # works, and an item that is gone simply corrects nothing.
+    Column("canonical_item_id", AUTO_FK),
     Column("created_at", TIMESTAMP, nullable=False),
     Column("updated_at", TIMESTAMP, nullable=False),
     check_constraint("media_type", MediaType),
