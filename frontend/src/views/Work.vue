@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { deleteEntry, mergeWork, toProblem, undoMerge, work } from '@/api/client'
+import { thumbnail } from '@/api/images'
 import { readonlyAccess } from '@/api/session'
 import type { Entry, Problem, Rating } from '@/api/types'
 import { useRequest } from '@/api/useApi'
@@ -112,7 +113,7 @@ function ratingText(rating: Rating | null | undefined): string {
           <img
             v-if="detail.data.value.image"
             class="poster"
-            :src="detail.data.value.image"
+            :src="thumbnail(detail.data.value.image)"
             alt=""
             width="120"
             height="180"

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { entries } from '@/api/client'
+import { thumbnail } from '@/api/images'
 import type { MediaType } from '@/api/types'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
@@ -71,7 +72,7 @@ const empty = computed(() => sections.filter(isEmpty))
             <img
               v-if="entry.work?.image"
               class="media-item__cover"
-              :src="entry.work.image"
+              :src="thumbnail(entry.work.image)"
               alt=""
               width="240"
               height="340"

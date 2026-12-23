@@ -7,14 +7,16 @@ import base64
 import socket
 import struct
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import httpx2
 import pytest
+from PIL import Image
 
 from aggregato.api.routes.images import _PLACEHOLDER, _add_base_url_origin, image
 from aggregato.images import cache as image_cache
@@ -115,6 +117,7 @@ class _FakeRow:
         self.bytes_sha256: str | None = None
         self.content_type: str | None = None
         self.size_bytes: int | None = None
+        self.failed_at: datetime | None = None
         self.failure_count = 0
 
 
@@ -127,7 +130,7 @@ class _FakeDatabase:
         if statement.is_update and row is not None:
             for name, value in statement._values.items():
                 current = getattr(value, "value", value)
-                if name == "failure_count":
+                if name == "failure_count" and not isinstance(current, int):
                     row.failure_count += 1
                 elif hasattr(row, name):
                     setattr(row, name, current)
@@ -596,7 +599,96 @@ async def test_public_route_sets_security_headers_on_cached_files(
 
     response = await image(request, "a" * 64)
 
-    assert response.headers["cache-control"] == "public, max-age=86400"
+    assert response.headers["cache-control"] == "public, max-age=2592000"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-security-policy"].startswith("default-src 'none'")
     assert response.headers["content-disposition"].startswith("attachment")
+
+
+async def test_a_dead_image_is_asked_for_less_and_less_often(
+    engine: _FakeDatabase, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(404, request=request)
+
+    _mock_client(monkeypatch, respond)
+    digest = await _register(engine, "https://93.184.216.34/gone.png")
+    start = datetime(2026, 9, 1, 12, tzinfo=UTC)
+    asked_after = []
+    for minute in range(0, 6 * 24 * 60, 5):
+        before = calls
+        now = start + timedelta(minutes=minute)
+        assert await cached_image(engine, data_dir, digest, now=now) is None
+        if calls > before:
+            asked_after.append(minute)
+
+    waits = [later - earlier for earlier, later in pairwise(asked_after)]
+    assert waits[:7] == [5, 20, 80, 320, 1280, 1440, 1440]
+
+
+async def test_an_image_that_works_again_is_forgiven(
+    engine: _FakeDatabase, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = 503
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            status, request=request, headers={"content-type": "image/png"}, content=_PNG
+        )
+
+    _mock_client(monkeypatch, respond)
+    digest = await _register(engine, "https://93.184.216.34/image.png")
+    start = datetime(2026, 9, 1, 12, tzinfo=UTC)
+    assert await cached_image(engine, data_dir, digest, now=start) is None
+    # SQLite gives a time back without its zone.
+    row = engine.rows[digest]
+    row.failed_at = row.failed_at.replace(tzinfo=None)
+    status = 200
+
+    assert await cached_image(engine, data_dir, digest, now=start + timedelta(minutes=4)) is None
+    assert await cached_image(engine, data_dir, digest, now=start + timedelta(minutes=5))
+    assert (row.failed_at, row.failure_count) == (None, 0)
+
+
+async def test_public_route_serves_a_small_copy_or_the_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "images" / _PNG_HASH[:2] / _PNG_HASH
+    path.parent.mkdir(parents=True)
+    Image.new("RGB", (900, 900)).save(path, "PNG")
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                config=SimpleNamespace(image_cache_enabled=True, data_dir=tmp_path),
+                engine=object(),
+            )
+        )
+    )
+
+    async def settings(_engine: object) -> dict[str, bool]:
+        return {"image_cache_enabled": True}
+
+    async def found(*_args: object, **_kwargs: object) -> tuple[Path, str]:
+        return path, "image/png"
+
+    async def no_configured_origins(_request: Any) -> frozenset[str]:
+        return frozenset()
+
+    monkeypatch.setattr(
+        "aggregato.api.routes.images._configured_image_origins", no_configured_origins
+    )
+    monkeypatch.setattr("aggregato.api.routes.images.get_settings", settings)
+    monkeypatch.setattr("aggregato.api.routes.images.cached_image", found)
+
+    assert (await image(request, "a" * 64)).path == path
+    small = await image(request, "a" * 64, size="thumbnail")
+    assert small.media_type == "image/webp"
+    assert small.path != path
+    small.path.unlink()
+    path.write_bytes(b"no longer an image")
+    original = await image(request, "a" * 64, size="thumbnail")
+    assert (original.path, original.media_type) == (path, "image/png")

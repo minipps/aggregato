@@ -27,9 +27,9 @@ function entry(overrides: Partial<Entry['work']> = {}): Entry {
 const stubs = { RouterLink: true, LoggedAt: true }
 
 describe('EntryList artwork', () => {
-  it('renders the cache path the API supplied, never a platform URL', () => {
+  it('renders a small copy from the cache path the API supplied, never a platform URL', () => {
     const img = mount(EntryList, { props: { entries: [entry()] }, global: { stubs } }).find('img')
-    expect(img.attributes('src')).toBe('/api/v1/media/image/abc123')
+    expect(img.attributes('src')).toBe('/api/v1/media/image/abc123?size=thumbnail')
   })
 
   it('renders no img when the work has no artwork', () => {

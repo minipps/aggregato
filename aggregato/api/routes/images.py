@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
@@ -16,6 +16,7 @@ from aggregato.db.engine import transaction
 from aggregato.db.retention import get_settings
 from aggregato.db.schema import providers
 from aggregato.images.cache import UnsafeImageURL, cached_image, image_origin
+from aggregato.images.thumbnails import thumbnail
 
 router = APIRouter(tags=["media"])
 
@@ -31,8 +32,11 @@ _SECURITY_HEADERS = {
 
 
 @router.get("/media/image/{hash}")
-async def image(request: Request, hash: str) -> Response:
-    """Serve bytes from the local cache, or a small transparent placeholder on cache failure."""
+async def image(request: Request, hash: str, size: Literal["thumbnail"] | None = None) -> Response:
+    """Serve bytes from the local cache, or a small transparent placeholder on cache failure.
+
+    ``size=thumbnail`` asks for a small copy. An image that cannot be shrunk is served as it is.
+    """
     # The URL is a content-addressed identifier, never an arbitrary filename or source URL. Keep
     # this check in the route as well as the cache helper so malformed public paths cannot cause a
     # database lookup or accidentally select a future route with a broader hash interpretation.
@@ -55,12 +59,18 @@ async def image(request: Request, hash: str) -> Response:
     if found is None:
         return _placeholder()
     path, content_type = found
+    if size == "thumbnail":
+        # A cached file is named after the hash of its bytes.
+        small = await thumbnail(request.app.state.config.data_dir, path.name, path)
+        if small is not None:
+            path, content_type = small, "image/webp"
     return FileResponse(
         path,
         media_type=content_type,
         headers={
             **_SECURITY_HEADERS,
-            "Cache-Control": "public, max-age=86400",
+            # Once cached, an image is never fetched again, so its address keeps its content.
+            "Cache-Control": "public, max-age=2592000",
         },
     )
 

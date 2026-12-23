@@ -9,12 +9,12 @@ import socket
 import tempfile
 import threading
 from collections.abc import Collection, Iterator, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Final
 from urllib.parse import SplitResult, urljoin, urlsplit
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakValueDictionary
 
 import httpx2
 import puremagic
@@ -36,7 +36,13 @@ _ALLOWED_SCHEMES: Final = frozenset({"http", "https"})
 _REDIRECT_STATUSES: Final = frozenset({301, 302, 303, 307, 308})
 _DEFAULT_PORTS: Final = {"http": 80, "https": 443}
 
-_DigestLocks = WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]]
+_RETRY_AFTER: Final = timedelta(minutes=5)
+"""How long to leave an image alone after it failed once. Each further failure makes it longer."""
+
+_RETRY_AFTER_AT_MOST: Final = timedelta(days=1)
+
+# A lock disappears once nobody holds or awaits it.
+_DigestLocks = WeakKeyDictionary[asyncio.AbstractEventLoop, WeakValueDictionary[str, asyncio.Lock]]
 _digest_locks: _DigestLocks = WeakKeyDictionary()
 _digest_locks_guard = threading.Lock()
 
@@ -90,6 +96,9 @@ async def cached_image(
 ) -> tuple[Path, str] | None:
     """Return a verified cached image, fetching it once when necessary.
 
+    An image that could not be fetched is not tried again until some time has passed, five minutes
+    at first and a day at most. Otherwise every view of a page would ask a dead host again.
+
     The setting and digest are checked before any source lookup. A per-digest lock then makes the
     database re-check, remote fetch, and local publication one operation within this process. The
     file itself is published atomically, so another process can only observe an old complete file
@@ -117,24 +126,25 @@ async def cached_image(
             if cached_type is not None:
                 return path, cached_type
 
+        checked_at = now or clock.now()
+        if row.failed_at is not None and checked_at < _retry_at(row.failed_at, row.failure_count):
+            return None
         try:
             path, content_type, bytes_hash, size_bytes = await _fetch_and_store(
                 row.source_url, data_dir, allowed_origins=allowed_origins
             )
         except (httpx2.HTTPError, OSError, TimeoutError, UnsafeImageURL, ValueError):
-            failed_at = now or clock.now()
             async with transaction(engine) as conn:
                 await conn.execute(
                     image_cache.update()
                     .where(image_cache.c.url_hash == digest)
                     .values(
-                        failed_at=failed_at,
+                        failed_at=checked_at,
                         failure_count=image_cache.c.failure_count + 1,
                     )
                 )
             return None
 
-        fetched_at = now or clock.now()
         async with transaction(engine) as conn:
             await conn.execute(
                 image_cache.update()
@@ -143,11 +153,20 @@ async def cached_image(
                     bytes_sha256=bytes_hash,
                     content_type=content_type,
                     size_bytes=size_bytes,
-                    fetched_at=fetched_at,
+                    fetched_at=checked_at,
                     failed_at=None,
+                    failure_count=0,
                 )
             )
         return path, content_type
+
+
+def _retry_at(failed_at: datetime, failures: int) -> datetime:
+    # SQLite returns a time without its zone. Every stored time is in UTC.
+    failed_at = failed_at if failed_at.tzinfo else failed_at.replace(tzinfo=UTC)
+    # Bounded before the multiplication, which would otherwise overflow for a long-dead image.
+    delay = _RETRY_AFTER * 4 ** min(max(failures, 1) - 1, 5)
+    return failed_at + min(delay, _RETRY_AFTER_AT_MOST)
 
 
 async def _fetch_and_store(
@@ -458,7 +477,7 @@ def _detect_image_type(path: Path) -> str | None:
 def _digest_lock(digest: str) -> asyncio.Lock:
     loop = asyncio.get_running_loop()
     with _digest_locks_guard:
-        locks = _digest_locks.setdefault(loop, {})
+        locks = _digest_locks.setdefault(loop, WeakValueDictionary())
         return locks.setdefault(digest, asyncio.Lock())
 
 

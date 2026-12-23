@@ -154,6 +154,9 @@ async def test_turning_the_image_cache_off_forgets_the_files_but_not_the_sources
     file = tmp_path / "images" / "ab" / "abcd"
     file.parent.mkdir(parents=True)
     file.write_bytes(b"image")
+    small = tmp_path / "thumbnails" / "400x600" / "ab" / "abcd.webp"
+    small.parent.mkdir(parents=True)
+    small.write_bytes(b"copy")
     async with transaction(engine) as conn:
         await conn.execute(
             image_cache.insert().values(
@@ -163,6 +166,7 @@ async def test_turning_the_image_cache_off_forgets_the_files_but_not_the_sources
                 content_type="image/jpeg",
                 size_bytes=5,
                 fetched_at=NOW,
+                failed_at=NOW,
                 failure_count=2,
             )
         )
@@ -171,7 +175,9 @@ async def test_turning_the_image_cache_off_forgets_the_files_but_not_the_sources
     await cleanup(engine, tmp_path, now=NOW)
 
     assert not file.exists()
+    assert not small.exists()
     async with transaction(engine) as conn:
         row = (await conn.execute(select(image_cache))).one()
     assert row.source_url == "https://images.example/cover.jpg"
     assert (row.bytes_sha256, row.content_type, row.size_bytes, row.fetched_at) == (None,) * 4
+    assert (row.failed_at, row.failure_count) == (None, 0)
