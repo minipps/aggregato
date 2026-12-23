@@ -235,8 +235,9 @@ export function works(query: WorkQuery = {}): Pager<Work> {
   return pager<Work>('/works', { ...query })
 }
 
+/** One work, together with what was logged about its episodes, chapters, or tracks. */
 export function work(id: string): Promise<WorkDetail> {
-  return request<WorkDetail>('GET', `/works/${encodeURIComponent(id)}`)
+  return request<WorkDetail>('GET', `/works/${encodeURIComponent(id)}`, { query: { include_subunits: true } })
 }
 
 export function creators(query: CreatorQuery = {}): Pager<Creator> {

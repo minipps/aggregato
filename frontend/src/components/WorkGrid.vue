@@ -1,11 +1,19 @@
 <script setup lang="ts">
 /** Works as covers, with who they are by, when they came out, and how they were rated. */
-import type { Work } from '@/api/types'
+import type { CreatorRef, Work } from '@/api/types'
 import CoverArt from '@/components/CoverArt.vue'
 import CreatorNames from '@/components/CreatorNames.vue'
 import RatingText from '@/components/RatingText.vue'
 
-defineProps<{ works: Work[] }>()
+const props = defineProps<{
+  works: Work[]
+  /** The creator whose page this is on, who needs no naming there. */
+  besides?: string
+}>()
+
+function makers(work: Work): CreatorRef[] {
+  return (work.creators ?? []).filter(({ id }) => id !== props.besides)
+}
 </script>
 
 <template>
@@ -13,15 +21,15 @@ defineProps<{ works: Work[] }>()
     <li v-for="work in works" :key="work.id" class="work">
       <CoverArt class="work__cover" :title="work.title" :type="work.media_type" :image="work.image" />
       <div class="work__text">
-      <p class="work__title">
-        <!-- The link covers the whole tile, so the artwork is a target without a second link. -->
-        <RouterLink :to="{ name: 'work', params: { id: work.id } }">{{ work.title }}</RouterLink>
-      </p>
-      <p v-if="work.creators?.length" class="work__by"><CreatorNames :creators="work.creators" /></p>
-      <p v-if="work.release_year || work.rating" class="work__meta">
-        <span v-if="work.release_year">{{ work.release_year }}</span>
-        <RatingText v-if="work.rating" :rating="work.rating" />
-      </p>
+        <p class="work__title">
+          <!-- The link covers the whole tile, so the artwork is a target without a second link. -->
+          <RouterLink :to="{ name: 'work', params: { id: work.id } }">{{ work.title }}</RouterLink>
+        </p>
+        <p v-if="makers(work).length" class="work__by"><CreatorNames :creators="makers(work)" /></p>
+        <p v-if="work.release_year || work.rating" class="work__meta">
+          <span v-if="work.release_year">{{ work.release_year }}</span>
+          <RatingText v-if="work.rating" :rating="work.rating" />
+        </p>
       </div>
     </li>
   </ul>

@@ -759,23 +759,6 @@ pre {
   line-height: 1.6;
 }
 
-.dialog {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--ctp-mantle);
-}
-
-.dialog h2 {
-  margin: 0;
-}
-
-.dialog p {
-  margin: 0;
-}
-
 .skip-link {
   position: fixed;
   top: var(--space-2);

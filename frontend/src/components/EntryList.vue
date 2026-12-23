@@ -9,14 +9,14 @@
 import { computed } from 'vue'
 
 import { providerName } from '@/api/providerNames'
-import type { Entry, SubjectRef } from '@/api/types'
+import type { Entry } from '@/api/types'
 import AppIcon from '@/components/AppIcon.vue'
 import CoverArt from '@/components/CoverArt.vue'
 import CreatorNames from '@/components/CreatorNames.vue'
 import LoggedAt from '@/components/LoggedAt.vue'
 import RatingText from '@/components/RatingText.vue'
 import { loggedDay } from '@/dates'
-import { ENTRY_KINDS } from '@/labels'
+import { ENTRY_KINDS, partLabel } from '@/labels'
 
 const props = withDefaults(
   defineProps<{ entries: Entry[]; showWork?: boolean; byDay?: boolean; deletable?: boolean }>(),
@@ -36,20 +36,12 @@ const groups = computed(() => {
   return found
 })
 
-const SUBJECT_PARTS = ['season', 'episode', 'volume', 'chapter', 'disc', 'track'] as const
-
-/** "season 2, episode 4": the parts the contract knows, in its order. */
-function subject(ref: SubjectRef | null | undefined): string {
-  if (!ref) return ''
-  return SUBJECT_PARTS.filter((part) => ref[part] !== undefined).map((part) => `${part} ${ref[part]}`).join(', ')
-}
-
 /** Everything known about where an entry came from and which part of the work it is about. */
 function details(entry: Entry): string {
   return [
     props.showWork ? ENTRY_KINDS[entry.kind] : '',
     providerName(entry.provider_id),
-    subject(entry.subject_ref),
+    partLabel(entry.subject_ref),
     entry.progress?.value === undefined ? '' : `${entry.progress.value} ${entry.progress.unit ?? ''}`.trim(),
     entry.deleted_at ? 'removed upstream' : '',
   ].filter(Boolean).join(' · ')
@@ -57,7 +49,7 @@ function details(entry: Entry): string {
 </script>
 
 <template>
-  <div :class="['days', { 'days--by-day': byDay }]">
+  <div :class="['days', { 'days--by-day': byDay, 'days--one-work': !showWork }]">
     <section v-for="group in groups" :key="`${group.key}-${group.entries[0]!.id}`">
       <h2 v-if="byDay" class="day">{{ group.label }}</h2>
       <ul class="entries">
@@ -94,9 +86,10 @@ function details(entry: Entry): string {
             type="button"
             class="entry__delete"
             :aria-label="`Delete the “${ENTRY_KINDS[entry.kind]}” entry from ${providerName(entry.provider_id)} on ${entry.logged_at.slice(0, 10)}`"
+            title="Delete"
             @click="emit('delete', entry)"
           >
-            Delete
+            <AppIcon name="remove" />
           </button>
         </li>
       </ul>
@@ -111,6 +104,7 @@ function details(entry: Entry): string {
 
   display: grid;
   gap: var(--space-6);
+  container-type: inline-size;
 }
 
 .days--by-day {
@@ -162,6 +156,11 @@ function details(entry: Entry): string {
   min-width: 0;
 }
 
+/* About one work there are no covers, and the text takes their place. */
+.days--one-work .entry__body {
+  grid-column: 1 / 3;
+}
+
 .entry__title {
   font-weight: 650;
   overflow-wrap: anywhere;
@@ -208,13 +207,21 @@ function details(entry: Entry): string {
 }
 
 .entry__delete {
+  display: grid;
   grid-column: 6;
+  padding: var(--space-2);
+  background: none;
+  color: var(--text-muted);
 }
 
-@media (max-width: 48rem) {
+.entry__delete:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+@container (max-width: 46rem) {
   .entry,
   .entry:has(> .entry__delete) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     column-gap: var(--space-3);
   }
 
@@ -231,15 +238,18 @@ function details(entry: Entry): string {
     grid-column: 2;
   }
 
+  .days--one-work .entry__details {
+    grid-column: 1 / 3;
+  }
+
   .entry__when {
     grid-row: 2;
     grid-column: 3;
   }
 
   .entry__delete {
-    grid-row: 3;
-    grid-column: 2 / span 2;
-    justify-self: start;
+    grid-row: 1 / span 2;
+    grid-column: 4;
   }
 }
 </style>

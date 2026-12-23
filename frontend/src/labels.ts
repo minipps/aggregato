@@ -9,6 +9,7 @@ import type {
   ProviderCapability,
   ProviderStatus,
   RunStatus,
+  SubjectRef,
   SyncRun,
 } from '@/api/types'
 
@@ -100,6 +101,14 @@ export const TYPES_BY_FAMILY: Record<MediaFamily, MediaType[]> = {
   audio: ['album', 'track'],
   interactive: ['game'],
   other: ['other'],
+}
+
+const PARTS = ['season', 'episode', 'volume', 'chapter', 'disc', 'track'] as const
+
+/** "season 2, episode 4", or nothing for the whole work. */
+export function partLabel(ref: SubjectRef | null | undefined): string {
+  if (!ref) return ''
+  return PARTS.filter((part) => ref[part] !== undefined).map((part) => `${part} ${ref[part]}`).join(', ')
 }
 
 const WORD_BREAK = /_/g
