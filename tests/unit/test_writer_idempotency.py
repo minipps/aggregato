@@ -68,6 +68,7 @@ from aggregato.domain.models import (
 )
 from aggregato.domain.ratings import RatingScale
 from aggregato.domain.subject_ref import SubjectRef
+from aggregato.ingest.merge import merge_works
 from aggregato.ingest.writer import (
     WriteContext,
     ensure_rating_scales,
@@ -129,9 +130,9 @@ async def conn(tmp_path: Path) -> AsyncIterator[AsyncConnection]:
         await engine.dispose()
 
 
-def ctx(now: datetime = NOW, *, schema_version: int = 1) -> WriteContext:
+def ctx(now: datetime = NOW, *, schema_version: int = 1, provider_id: str = "test") -> WriteContext:
     return WriteContext(
-        provider_id="test",
+        provider_id=provider_id,
         sync_run_id=1,
         schema_version=schema_version,
         now=now,
@@ -575,6 +576,113 @@ async def test_a_retitled_work_is_not_findable_under_its_old_title(
 
     assert await matching_ref_ids(conn, SearchKind.WORK_TITLE, "wrong") == []
     assert len(await matching_ref_ids(conn, SearchKind.WORK_TITLE, "right")) == 1
+
+
+# --- One item owns a shared work's canonical fields ---------------------------------------------
+
+
+def _stated(title: str, year: int | None, original: str | None = None) -> NormalizedBatch:
+    """One provider's description of the work every test in this section shares."""
+    return NormalizedBatch(
+        work=NormalizedWork(
+            media_type=MediaType.FILM, title=title, release_year=year, original_title=original
+        ),
+        external_ids=[
+            NormalizedExternalId(namespace="imdb", value="tt1", confidence=Confidence.ASSERTED)
+        ],
+    )
+
+
+async def _canonical(conn: AsyncConnection) -> tuple[Any, ...]:
+    row = (
+        await conn.execute(select(works.c.title, works.c.release_year, works.c.original_title))
+    ).one()
+    return tuple(row)
+
+
+async def test_a_second_providers_resync_does_not_rename_a_shared_work(
+    conn: AsyncConnection,
+) -> None:
+    """The first provider keeps the title however often, and in whatever order, both resync."""
+    first = (RawRecord(native_id="a", payload={}), _stated("Dancer in the Dark", 2000))
+    second = (RawRecord(native_id="b", payload={}), _stated("DANCER IN THE DARK (film)", 2001))
+    for _ in range(2):
+        await write_batches(conn, ctx(), [first])
+        await write_batches(conn, ctx(provider_id="other"), [second])
+
+    assert await _canonical(conn) == ("Dancer in the Dark", 2000, None)
+    # What the second provider said is kept, on its own item.
+    given = await conn.execute(
+        select(provider_items.c.title_as_given).where(provider_items.c.provider_id == "other")
+    )
+    assert given.scalar_one() == "DANCER IN THE DARK (film)"
+
+
+async def test_a_second_provider_fills_only_what_the_owner_left_blank(
+    conn: AsyncConnection,
+) -> None:
+    await write_batches(
+        conn, ctx(), [(RawRecord(native_id="a", payload={}), _stated("Solaris", None))]
+    )
+    await write_batches(
+        conn,
+        ctx(provider_id="other"),
+        [(RawRecord(native_id="b", payload={}), _stated("Solaris (1972)", 1972, "Солярис"))],
+    )
+    assert await _canonical(conn) == ("Solaris", 1972, "Солярис")
+
+    # The owner still has the last word on a field somebody else filled.
+    await write_batches(
+        conn, ctx(), [(RawRecord(native_id="a", payload={}), _stated("Solaris", 1971))]
+    )
+    assert await _canonical(conn) == ("Solaris", 1971, "Солярис")
+
+
+async def test_an_unchanged_resync_does_not_touch_the_work(conn: AsyncConnection) -> None:
+    record = (RawRecord(native_id="a", payload={}), _stated("Solaris", 1972))
+    await write_batches(conn, ctx(), [record])
+    await write_batches(conn, ctx(NOW + timedelta(days=1)), [record])
+
+    stamp = (await conn.execute(select(works.c.updated_at))).scalar_one()
+    assert stamp == NOW.replace(tzinfo=None)
+
+
+async def test_an_operator_merge_keeps_its_title_when_the_same_provider_resyncs(
+    conn: AsyncConnection,
+) -> None:
+    """Both works came from one provider, and both items keep arriving after the merge."""
+    kept = (RawRecord(native_id="a", payload={}), batch(title="Roads", ids=[("imdb", "tt1")]))
+    merged = (
+        RawRecord(native_id="b", payload={}),
+        batch(title="Roads (Live)", native_id="evt-2", ids=[("imdb", "tt2")]),
+    )
+    await write_batches(conn, ctx(), [kept, merged])
+    ids = {row.title: row.id for row in await conn.execute(select(works.c.id, works.c.title))}
+    await merge_works(conn, winner_id=ids["Roads"], loser_ids=[ids["Roads (Live)"]], now=NOW)
+
+    await write_batches(conn, ctx(NOW + timedelta(days=1)), [kept, merged])
+
+    assert (await conn.execute(select(works.c.title))).scalars().all() == ["Roads"]
+
+
+async def test_the_kept_work_still_takes_corrections_from_its_own_item_after_a_merge(
+    conn: AsyncConnection,
+) -> None:
+    kept = (RawRecord(native_id="a", payload={}), batch(title="Raods", ids=[("imdb", "tt1")]))
+    other = (
+        RawRecord(native_id="b", payload={}),
+        batch(title="Roads (Live)", native_id="evt-2", ids=[("imdb", "tt2")]),
+    )
+    await write_batches(conn, ctx(), [kept])
+    await write_batches(conn, ctx(provider_id="other"), [other])
+    ids = {row.title: row.id for row in await conn.execute(select(works.c.id, works.c.title))}
+    await merge_works(conn, winner_id=ids["Raods"], loser_ids=[ids["Roads (Live)"]], now=NOW)
+
+    corrected = (RawRecord(native_id="a", payload={}), batch(title="Roads", ids=[("imdb", "tt1")]))
+    await write_batches(conn, ctx(), [corrected])
+    await write_batches(conn, ctx(provider_id="other"), [other])
+
+    assert (await conn.execute(select(works.c.title))).scalars().all() == ["Roads"]
 
 
 # --- Rejection, not corruption ----------------------------------------------------------------

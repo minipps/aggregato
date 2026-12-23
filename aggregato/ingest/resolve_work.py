@@ -26,6 +26,8 @@ class WorkResolution:
     work_id: uuid.UUID
     confidence: Confidence
     ambiguous_candidates: tuple[uuid.UUID, ...] = ()
+    created: bool = False
+    """Whether this call inserted the work, so its caller's item owns the canonical fields."""
 
 
 class WorkIdentityConflict(ValueError):
@@ -104,4 +106,4 @@ async def _create_work(
             updated_at=now,
         )
     )
-    return WorkResolution(work_id, Confidence.ASSERTED, candidates)
+    return WorkResolution(work_id, Confidence.ASSERTED, candidates, created=True)
