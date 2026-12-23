@@ -1,4 +1,4 @@
-"""Keyset cursor codec .
+"""Keyset cursor codec.
 
 The load-bearing test here is :func:`test_paging_tied_sort_keys_visits_every_row_once`: the whole
 reason the cursor carries ``id`` is bulk-imported history where thousands of entries share one

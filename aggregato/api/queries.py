@@ -121,7 +121,7 @@ def not_a_cross_provider_echo(
         _provider_enabled(column) for column in (twin.c.provider_id, entries.c.provider_id)
     )
     conditions = [
-        # ponytail: whole-work entries only. subject_ref is JSON (no portable equality) and
+        # Known limit: whole-work entries only. subject_ref is JSON (no portable equality) and
         # subject_ref_key is only written for entries without a native id; compare the canonical
         # key once sub-unit entries from two providers need collapsing too.
         entries.c.subject_ref.is_(None),
@@ -315,7 +315,7 @@ async def work_aggregates(
 ) -> dict[uuid.UUID, WorkAggregate]:
     """``entry_count`` and ``providers`` for every work on a page, in two statements.
 
-    ``entry_count`` is a work-level aggregate, so it obeys the sub-unit default : by default an
+    ``entry_count`` is a work-level aggregate, so it obeys the sub-unit default: by default an
     18-episode season counts as the entries logged against the season itself, not against episodes.
 
     Args:

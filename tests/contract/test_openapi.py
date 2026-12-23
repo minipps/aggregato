@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,10 @@ def _assert_schema_shape_matches(actual: dict[str, Any], expected: dict[str, Any
             )
 
 
+def test_the_api_reports_the_installed_version(served: dict[str, Any]) -> None:
+    assert served["info"]["version"] == version("aggregato")
+
+
 # --- The contract document itself ---------------------------------------------------------------
 
 
@@ -93,7 +98,7 @@ def test_the_contract_has_no_unauthenticated_endpoint(contract: dict[str, Any]) 
 
     ``GET /media/image/{hash}`` is the single real exemption, listed here so adding a second one has
     to be an argued edit rather than a passing test: an ``<img>`` tag sends no credential, and the
-    path carries an unguessable sha256 of artwork the source platform serves publicly .
+    path carries an unguessable sha256 of artwork the source platform serves publicly.
     """
     unauthenticated = {("get", "/media/image/{hash}")}
     assert contract["security"], "the contract must declare global security"
@@ -201,7 +206,7 @@ def test_diagnostic_response_metadata_matches_its_contract_shape(
 
 
 def test_no_endpoint_offers_an_offset_parameter(contract: dict[str, Any]) -> None:
-    """Pagination is keyset-only; ``offset`` is called a footgun by the spec itself ."""
+    """Pagination is keyset-only; ``offset`` is called a footgun by the spec itself."""
     offenders = []
     for path, spec in contract["paths"].items():
         for method, operation in spec.items():
@@ -221,7 +226,7 @@ def test_the_problem_schema_matches_rfc_9457(contract: dict[str, Any]) -> None:
 
 
 def test_the_enum_schemas_match_the_domain_vocabularies(contract: dict[str, Any]) -> None:
-    """The contract and the code must not disagree about a closed vocabulary .
+    """The contract and the code must not disagree about a closed vocabulary.
 
     Drift here is the kind that surfaces as a client rejecting a value the server considers valid.
     """

@@ -1,4 +1,4 @@
-"""The writer is idempotent .
+"""The writer is idempotent.
 
 "A resync writes nothing new" is the claim, and it has two halves that fail differently:
 
@@ -34,6 +34,7 @@ from aggregato.db.schema import (
     creators,
     entries,
     external_ids,
+    ingest_failures,
     metadata,
     opinions,
     provider_items,
@@ -359,7 +360,7 @@ async def test_resyncing_an_entry_without_a_native_id_does_not_duplicate(
 
     There is no unique key to conflict on, so this is entirely the writer's own deduplication on
     ``(provider_item_id, kind, logged_at, subject_ref)``. Without it a feed with no event ids
-    duplicates its whole history on every single resync — the exact failure  forbids.
+    duplicates its whole history on every single resync — the exact failure this guards.
     """
     record = (RawRecord(native_id="i-1", payload={"a": 1}), batch(native_id=None))
 
@@ -762,26 +763,19 @@ async def test_a_late_record_failure_rolls_back_every_record_side_effect(
         assert await _count(conn, table) == 0, table.name
 
     # The failure itself is deliberately outside the record savepoint.
-    from aggregato.ingest.failures import unresolved_failures
-
-    assert [failure.raw_payload for failure in await unresolved_failures(conn)] == [
-        {"native": "kept"}
-    ]
+    assert list(await conn.scalars(select(ingest_failures.c.raw_payload))) == [{"native": "kept"}]
 
 
 async def test_a_captured_failure_keeps_its_payload(conn: AsyncConnection) -> None:
-    """Without the payload, "one record failed" is an unreproducible bug report ."""
-    from aggregato.ingest.failures import unresolved_failures
-
+    """Without the payload, "one record failed" is an unreproducible bug report."""
     bad = NormalizedBatch(
         work=NormalizedWork(media_type=MediaType.FILM, title="X"),
         opinions=[NormalizedOpinion(rating_raw=Decimal("3"), rating_scale_id="nope")],
     )
     await write_batches(conn, ctx(), [(RawRecord(native_id="a", payload={"keep": "me"}), bad)])
 
-    captured = await unresolved_failures(conn)
-    assert len(captured) == 1
-    assert captured[0].raw_payload == {"keep": "me"}
+    captured = list(await conn.scalars(select(ingest_failures.c.raw_payload)))
+    assert captured == [{"keep": "me"}]
 
 
 # --- A record that now logs nothing withdraws what it logged before -----------------------------
@@ -829,7 +823,7 @@ async def test_a_record_that_now_logs_nothing_tombstones_what_it_logged(
     counts = await write_batches(conn, ctx(NOW + timedelta(days=1)), [(raw, _retracted(batch()))])
 
     assert counts.entries_retracted == 1
-    # A tombstone, not a delete: the row and its history survive .
+    # A tombstone, not a delete: the row and its history survive.
     assert await _count(conn, entries) == 1
     deleted_at = (await conn.execute(select(entries.c.deleted_at))).scalar_one()
     assert deleted_at is not None
@@ -914,7 +908,7 @@ async def test_artwork_reaches_a_work_this_run_did_not_create(conn: AsyncConnect
 
 
 async def test_artwork_already_stated_is_not_overwritten(conn: AsyncConnection) -> None:
-    """An existing URL is some provider's stated payload; a resync must not churn it ."""
+    """An existing URL is some provider's stated payload; a resync must not churn it."""
     first = "https://example.invalid/first.jpg"
     record = (RawRecord(native_id="i-1", payload={"a": 1}), _with_image(batch(), first))
     await write_batches(conn, ctx(), [record])

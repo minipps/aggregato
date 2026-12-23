@@ -19,7 +19,7 @@ invite a plugin to try.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
@@ -75,16 +75,6 @@ class RawRecord(BaseModel):
 
     native_id: str
     payload: dict[str, Any]
-
-
-class FailureEnvelope(BaseModel):
-    """The captured provider identity kept beside a rejected record's raw payload."""
-
-    model_config = _STRICT
-
-    envelope: Literal["aggregato.failure.v1"] = "aggregato.failure.v1"
-    native_id: str | None
-    raw_payload: dict[str, Any]
 
 
 class NormalizedWork(BaseModel):

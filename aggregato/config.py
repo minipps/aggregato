@@ -161,13 +161,6 @@ class Config(BaseModel):
     # resolved secret can be swapped back out for its reference on the way to the API.
     env_refs: dict[str, str] = Field(default_factory=dict)
 
-    def is_file_pinned(self, path: str) -> bool:
-        """Report whether ``path`` (e.g. ``"api.port"``) was set in the YAML file.
-
-        A pinned setting is not editable in the UI, and the UI needs to say so.
-        """
-        return path in self.file_pinned
-
     def settings_in_force(self, provider_id: str, saved: object) -> dict[str, Any]:
         """The settings a provider runs with.
 
@@ -246,7 +239,7 @@ def load_config(
         MissingTokenError: ``api.token``/``AGGREGATO_TOKEN`` is unset.
         ConfigError: The YAML file is unreadable or malformed, ``providers`` is not a mapping, or
             a non-provider setting references an unset ``${VAR}``. These are file-structure
-            failures, not the per-setting errors  wants tolerated — ignoring them would run
+            failures, not the per-setting errors that disable one provider — ignoring them would run
             the service on a configuration the operator never asked for.
     """
     env = os.environ if env is None else env

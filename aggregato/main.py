@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 
+from aggregato import __version__
 from aggregato.api.deps import CSRF_HEADER, register_auth, require_auth
 from aggregato.api.errors import register_error_handlers
 from aggregato.api.live import LiveSnapshots
@@ -101,7 +102,7 @@ def create_app(
 
     app = FastAPI(
         title="Aggregato",
-        version="1.0.0",
+        version=__version__,
         lifespan=lifespan,
         # Apply authentication to every route by default; public routes opt out explicitly.
         dependencies=[Depends(require_auth)],

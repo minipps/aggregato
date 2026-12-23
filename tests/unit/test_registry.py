@@ -1,4 +1,4 @@
-"""Discovery is inert  and the bundled provider follows the documented convention.
+"""Discovery is inert, and the bundled provider follows the documented convention.
 
 The point of these tests is not that discovery works — it is that discovery does *nothing*. A fresh
 install makes zero outbound requests, and the only way that stays true is if listing providers, and
@@ -70,7 +70,7 @@ def test_discovery_declares_serializd_as_a_private_authenticated_scraper() -> No
 
 
 def test_bundled_providers_are_reviewed() -> None:
-    # : bundled providers ship with the core and went through review; drop-ins  will
+    # Bundled providers ship with the core and went through review; drop-ins
     # arrive with reviewed=False and a UI label.
     assert [info.id for info in discover_providers() if not info.reviewed] == []
 

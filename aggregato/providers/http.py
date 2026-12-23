@@ -304,7 +304,7 @@ class PolitenessPolicy:
 
     @property
     def effective_interval_seconds(self) -> float:
-        """``max(declared, floor)`` — the whole of  in one expression."""
+        """``max(declared, floor)`` — the whole politeness rule in one expression."""
         return max(self.declared_interval_seconds, HOST_FLOOR_SECONDS[self.acquisition])
 
     @property

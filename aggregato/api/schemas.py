@@ -36,15 +36,15 @@ from aggregato.domain.enums import (
 )
 from aggregato.domain.families import family_of
 
-#: Where cached artwork is served from (: never a redirect to the third-party host). The path
-#: is derived from ``image_cache.url_hash``, which is the sha256 of the source URL;  serves the
-#: bytes. Spelled out rather than imported from ``main`` because the API package must not depend on
+#: Where cached artwork is served from (never a redirect to the third-party host). The path
+#: is derived from ``image_cache.url_hash``, which is the sha256 of the source URL.
+#: Spelled out rather than imported from ``main`` because the API package must not depend on
 #: the app module that includes it.
 IMAGE_PATH: Final = "/api/v1/media/image/"
 
 
 class Rating(BaseModel):
-    """Raw value, scale, and normalized value — always all three ."""
+    """Raw value, scale, and normalized value — always all three."""
 
     raw: float | None
     scale_id: str | None

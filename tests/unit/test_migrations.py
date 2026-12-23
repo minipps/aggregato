@@ -1,4 +1,4 @@
-"""The initial revision and the startup hook .
+"""The initial revision and the startup hook.
 
 Everything here runs against a real SQLite file in ``tmp_path``: migrations are DDL, and DDL is
 only proved by executing it.

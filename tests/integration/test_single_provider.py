@@ -1,4 +1,4 @@
-"""The  operator journey: enable one source, sync it, browse it, and resync ."""
+"""The operator journey: enable one source, sync it, browse it, and resync."""
 
 from __future__ import annotations
 

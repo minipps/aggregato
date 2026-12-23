@@ -160,8 +160,8 @@ class SpotifyProvider:
                     yield RawRecord(native_id=_native_id(item), payload=item)
 
             oldest_ms = min(played_ms)
-            # ponytail: Spotify's millisecond cursor cannot page 50+ plays with the same timestamp;
-            # upgrade if the API adds a stable event-id cursor.
+            # Known limit: Spotify's millisecond cursor cannot page 50+ plays with the same
+            # timestamp. A stable event-id cursor would lift it, if the API ever adds one.
             next_before = _as_int(page.get("before"))
             if next_before is None or (before_ms is not None and next_before >= before_ms):
                 raise StructureChangedError(

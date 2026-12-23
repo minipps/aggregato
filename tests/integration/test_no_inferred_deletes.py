@@ -1,4 +1,4 @@
-"""A provider that does not report deletions never erases history by default ."""
+"""A provider that does not report deletions never erases history by default."""
 
 from __future__ import annotations
 

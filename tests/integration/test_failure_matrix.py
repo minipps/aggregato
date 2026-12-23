@@ -1,4 +1,4 @@
-"""The operator-visible failure matrix from quickstart.md ."""
+"""The operator-visible failure matrix."""
 
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ async def test_failure_matrix_records_the_outcome_and_an_operator_action(
     retry: bool,
     action: str,
 ) -> None:
-    """One parameter row per quickstart failure; inject child behaviour at its boundary."""
+    """One parameter row per failure; inject child behaviour at its boundary."""
 
     async def fake_execute(_: object, **kwargs: object) -> RunOutcome:
         del kwargs

@@ -1,4 +1,4 @@
-"""SQLite plan assertions for every cursor sort available on ``GET /entries`` ."""
+"""SQLite plan assertions for every cursor sort available on ``GET /entries``."""
 
 from __future__ import annotations
 

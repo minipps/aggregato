@@ -1,10 +1,10 @@
-"""The whole Phase 2 loop, once, for real (–).
+"""The whole sync loop, once, for real.
 
 Schedule → claim → spawn a child process → fetch → checkpoint → normalize → validate → ingest →
 reschedule, against a real SQLite database and the real bundled provider. No mocks of our own code,
-which is what testing guidance asks of an integration test.
+which is the point of an integration test.
 
-This is not a user story test (those are 's,  onward). It exists because the pieces were
+It exists because the pieces were
 built separately, and "each part passes its own tests" is not evidence that they fit together.
 """
 
@@ -72,7 +72,7 @@ pytestmark = pytest.mark.skipif(not _fts5(), reason="the writer maintains an FTS
 
 
 class StepClock:
-    """A clock a test moves by hand (testing guidance)."""
+    """A clock a test moves by hand."""
 
     def __init__(self, start: datetime = NOW) -> None:
         self._now = start
@@ -156,7 +156,7 @@ async def test_a_newly_enabled_provider_is_immediately_due(engine: AsyncEngine) 
 
 
 async def test_a_disabled_provider_is_never_due(engine: AsyncEngine) -> None:
-    """A fresh install makes zero outbound requests, and this is where that starts ."""
+    """A fresh install makes zero outbound requests, and this is where that starts."""
     async with transaction(engine) as conn:
         await conn.execute(
             providers.insert().values(
@@ -274,7 +274,7 @@ async def test_a_full_run_ingests_the_fixture(engine: AsyncEngine) -> None:
     assert await count(engine, entries) == 5
     assert await count(engine, provider_items) == 5
     # Three records carry a rating or a review; the five records carry 13 identifiers between
-    # them (5 + 2 + 3 + 2 + 1), every one of which must be stored .
+    # them (5 + 2 + 3 + 2 + 1), every one of which must be stored.
     assert await count(engine, opinions) == 3
     assert await count(engine, external_ids) == 13
 
@@ -647,7 +647,7 @@ async def test_schema_bump_replays_retained_payloads_before_the_next_sync(
 
 
 async def test_the_run_is_recorded_with_counts(engine: AsyncEngine) -> None:
-    """A run that leaves no trace is the failure operators cannot diagnose ."""
+    """A run that leaves no trace is the failure operators cannot diagnose."""
     await enable_fixture(engine)
     await run_once(
         engine,
@@ -786,7 +786,7 @@ async def test_a_second_identical_run_writes_nothing_new(engine: AsyncEngine) ->
 async def test_a_structure_change_fails_the_run_without_touching_the_archive(
     engine: AsyncEngine,
 ) -> None:
-    """A broken source must look broken, never like an emptied history ."""
+    """A broken source must look broken, never like an emptied history."""
     await enable_fixture(engine)
     clock = StepClock()
 
@@ -950,7 +950,7 @@ async def test_the_scheduler_does_not_claim_beyond_available_slots(
 
 
 async def test_a_dispatch_that_raises_does_not_kill_the_loop(engine: AsyncEngine) -> None:
-    """One bad provider must never stop the others ."""
+    """One bad provider must never stop the others."""
     await enable_fixture(engine)
 
     async def exploding_dispatch(due: object) -> None:

@@ -528,7 +528,7 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422":
-          description: File rejected; the archive is unchanged ( scenario 3)
+          description: File rejected; the archive is unchanged
           $ref: "#/components/responses/Problem"
         "503": { $ref: "#/components/responses/Problem" }
 
@@ -749,7 +749,7 @@ paths:
       summary: Cached platform-supplied image
       security: []
       description: Fetched lazily on first request, never during a sync. With caching disabled a
-        placeholder is returned; the API never redirects to the third-party host .
+        placeholder is returned; the API never redirects to the third-party host.
         Unauthenticated, so a page can embed the URL in an img tag — the hash is a sha256 of the
         source URL and cannot be enumerated.
         An image that could not be fetched is tried again after five minutes, and later at most
@@ -847,7 +847,7 @@ components:
       name: cursor
       in: query
       schema: { type: string }
-      description: Opaque keyset cursor from the previous page. There is no offset parameter .
+      description: Opaque keyset cursor from the previous page. There is no offset parameter.
     provider:
       name: provider
       in: query
@@ -861,7 +861,7 @@ components:
     mediaFamily:
       name: media_family
       in: query
-      description: Convenience over media_type; individual types stay separately addressable .
+      description: Convenience over media_type; individual types stay separately addressable.
       schema: { type: array, items: { $ref: "#/components/schemas/MediaFamily" } }
       explode: true
 
@@ -958,7 +958,7 @@ components:
     Rating:
       type: object
       description: Raw and normalized are both returned; normalized is not a cross-platform
-        equivalence claim .
+        equivalence claim.
       properties:
         raw: { type: number, nullable: true }
         scale_id: { type: string, nullable: true }
@@ -1313,7 +1313,7 @@ components:
               id: { type: string }
               label: { type: string }
               score: { type: number }
-              reason: { type: string, description: Why this candidate was proposed ( scenario 1) }
+              reason: { type: string, description: Why this candidate was proposed }
         proposed: { type: object, description: What is created if every candidate is rejected }
         created_at: { type: string, format: date-time }
 

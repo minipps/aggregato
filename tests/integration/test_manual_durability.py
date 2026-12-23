@@ -1,4 +1,4 @@
-"""A manual work link remains authoritative when the provider resyncs ."""
+"""A manual work link remains authoritative when the provider resyncs."""
 
 from __future__ import annotations
 

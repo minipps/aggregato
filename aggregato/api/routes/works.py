@@ -51,10 +51,9 @@ _NOT_FOUND: Final = 404
 
 #: Cap on the entries and opinions embedded in a work detail response.
 #:
-#: ponytail: a rewatcher's favourite film can hold hundreds of entries, and this returns the most
+#: A rewatcher's favourite film can hold hundreds of entries, and this returns the most
 #: recent 200 rather than paging. The contract has no ``work`` filter on ``/entries``, so this is a
-#: documented ceiling rather than an invented
-#: parameter.
+#: documented ceiling rather than an invented parameter.
 _EMBEDDED_LIMIT: Final = LIMIT_MAX
 
 

@@ -6,7 +6,6 @@ import uuid
 from typing import Any, cast
 
 from fastapi import APIRouter
-from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from starlette.requests import Request
@@ -21,7 +20,7 @@ from aggregato.db.engine import transaction, write_transaction
 from aggregato.db.schema import merge_log, provider_items, resolution_queue
 from aggregato.domain.enums import ResolutionDecision, ResolutionSubject
 from aggregato.ingest.identity import follow_merges, merge_successors
-from aggregato.ingest.merge import merge_creators, merge_works
+from aggregato.ingest.merge import json_row, merge_creators, merge_works
 
 router = APIRouter(tags=["identity"])
 
@@ -98,10 +97,7 @@ async def decide(request: Request, id: int, body: DecisionRequest) -> MergeLogEn
         if item.decided_at is not None:
             raise ProblemError(409, "Conflict", "This resolution item was already decided.")
         now = request_now(request)
-        # Merge-log snapshots live in a JSON column.  A queue row includes ``created_at`` (and may
-        # contain UUID-valued payload data), so retain it through FastAPI's JSON-safe encoder just
-        # as the merge service does for its own snapshots.
-        queue_snapshot = {"resolution_queue": [jsonable_encoder(dict(item._mapping))]}
+        queue_snapshot = {"resolution_queue": [json_row(item)]}
         try:
             # A queued candidate may have been merged away since; the decision applies to whatever
             # it became.

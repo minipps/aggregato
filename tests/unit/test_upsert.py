@@ -2,7 +2,7 @@
 
 These run on actual aiosqlite with the real schema from ``aggregato.db.schema``: an upsert that
 compiles but does not match the live constraint would pass a mock-based test and lose data in
-production .
+production.
 """
 
 from __future__ import annotations

@@ -41,7 +41,7 @@ from aggregato.domain.identifiers import canonicalize_identifier
 from aggregato.domain.models import NormalizedBatch, NormalizedWork, RawRecord
 from aggregato.domain.ratings import RatingScale, normalize_rating
 from aggregato.domain.subject_ref import SubjectRef, validate_subject_ref
-from aggregato.images.cache import register_source_on_connection
+from aggregato.images.cache import register_source
 from aggregato.ingest.failures import capture_failure
 from aggregato.ingest.resolve_creator import CreatorResolutionMemo, resolve_creators
 from aggregato.ingest.resolve_queue import (
@@ -310,7 +310,7 @@ async def _write_one(
     else:
         await _update_canonical_fields(conn, ctx, work_id, item_id, batch.work)
     if batch.work.image_url:
-        await register_source_on_connection(conn, batch.work.image_url)
+        await register_source(conn, batch.work.image_url)
     await queue_work_ambiguity(
         conn,
         provider_id=ctx.provider_id,
@@ -381,8 +381,8 @@ async def _write_one(
         else []
     )
     for entry in batch.entries:
-        if await _upsert_entry(conn, ctx, work_id, item_id, entry):
-            counts.entries_written += 1
+        await _upsert_entry(conn, ctx, work_id, item_id, entry)
+        counts.entries_written += 1
     if batch.retracts_entries:
         counts.entries_retracted += await _retract_entries(conn, item_id, now=ctx.now)
 
@@ -653,7 +653,7 @@ async def _retract_entries(conn: AsyncConnection, item_id: int, *, now: datetime
     absence, and the scope is one ``provider_item_id`` rather than every item a run did not see.
     Another platform's entry for the same work is untouched.
 
-    A tombstone, never a delete : the row keeps its history, drops out of the log and
+    A tombstone, never a delete: the row keeps its history, drops out of the log and
     ``entry_count`` by default, and the next sync that does yield an entry clears ``deleted_at``
     again through the upsert's update columns.
     """
@@ -671,8 +671,8 @@ async def _upsert_entry(
     work_id: uuid.UUID,
     item_id: int,
     entry: Any,
-) -> bool:
-    """Write one logged event idempotently. Returns whether a row was created.
+) -> None:
+    """Write one logged event idempotently.
 
     Two paths, because platforms differ in whether they identify their own events:
 
@@ -726,7 +726,7 @@ async def _upsert_entry(
                 update_where=entries.c.deleted_by_operator.is_(False),
             )
         )
-        return True
+        return
 
     await conn.execute(
         upsert_stmt(
@@ -749,7 +749,6 @@ async def _upsert_entry(
             update_where=entries.c.deleted_by_operator.is_(False),
         )
     )
-    return True
 
 
 def _subject_ref_key(subject: dict[str, int] | None) -> str:

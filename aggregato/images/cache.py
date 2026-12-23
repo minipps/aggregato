@@ -67,13 +67,7 @@ def image_origin(url: str | httpx2.URL) -> str:
     return _origin(_parse_url(url))
 
 
-async def register_source(engine: AsyncEngine, source_url: str) -> str:
-    """Remember a provider-supplied image URL without fetching it during ingest."""
-    async with transaction(engine) as conn:
-        return await register_source_on_connection(conn, source_url)
-
-
-async def register_source_on_connection(conn: AsyncConnection, source_url: str) -> str:
+async def register_source(conn: AsyncConnection, source_url: str) -> str:
     """Register a source inside the writer transaction without fetching it during ingest."""
     digest = url_hash(source_url)
     existing = await conn.execute(

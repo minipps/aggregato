@@ -101,7 +101,7 @@ works = Table(
     Column("created_at", TIMESTAMP, nullable=False),
     Column("updated_at", TIMESTAMP, nullable=False),
     check_constraint("media_type", MediaType),
-    # The name-matching lookup : media type scopes it, sort_title selects,
+    # The name-matching lookup: media type scopes it, sort_title selects,
     # release_year disambiguates.
     Index(
         "ix_works_media_type_sort_title_release_year", "media_type", "sort_title", "release_year"
@@ -139,7 +139,7 @@ provider_items = Table(
     Column("native_id", Text, nullable=False),
     Column("work_id", UUID_PK, ForeignKey("works.id", ondelete="SET NULL")),
     Column("title_as_given", Text, nullable=False),
-    # Verbatim. This is the replay source : because normalize is pure, a corrected plugin
+    # Verbatim. This is the replay source: because normalize is pure, a corrected plugin
     # re-derives everything from here with no network.
     Column("raw_payload", JSON_COL, nullable=False),
     Column("schema_version", Integer, nullable=False),
@@ -404,7 +404,7 @@ resolution_queue = Table(
     Column("provider_id", String(64), nullable=False),
     Column("payload_ref", AUTO_FK, ForeignKey("provider_items.id", ondelete="CASCADE")),
     # Ranked candidates, each carrying **the reason it was proposed** — shown in the UI, because a
-    # candidate list without reasons is not a decision an operator can make ( scenario 1).
+    # candidate list without reasons is not a decision an operator can make.
     Column("candidates", JSON_COL, nullable=False, server_default=text("'[]'")),
     Column("proposed", JSON_COL, nullable=False, server_default=text("'{}'")),
     Column("created_at", TIMESTAMP, nullable=False),
@@ -430,7 +430,7 @@ merge_log = Table(
     Column("moved_credit_ids", JSON_COL),
     Column("performed_at", TIMESTAMP, nullable=False),
     Column("undone_at", TIMESTAMP),
-    # The pre-operation row state. This is what makes undo possible  without event-sourcing
+    # The pre-operation row state. This is what makes undo possible without event-sourcing
     # the whole database.
     Column("snapshot", JSON_COL, nullable=False),
     check_constraint("subject", ResolutionSubject),

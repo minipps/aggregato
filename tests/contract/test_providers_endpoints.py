@@ -1,4 +1,4 @@
-"""``/providers`` against the contract .
+"""``/providers`` against the contract.
 
 The behaviour worth pinning here is not the happy path — it is that enabling is the *only* way
 anything starts, that a broken provider is contained rather than fatal, and that "sync now" cannot
@@ -89,7 +89,7 @@ async def test_listing_returns_the_contract_shape(client: httpx2.AsyncClient) ->
 async def test_a_discovered_provider_is_listed_before_it_is_enabled(
     client: httpx2.AsyncClient,
 ) -> None:
-    """Discovery is not activation, and test-only providers are not advertised ."""
+    """Discovery is not activation, and test-only providers are not advertised."""
     body = (await client.get("/api/v1/providers")).json()
     assert "fixture" not in {p["id"] for p in body}
     assert all(p["enabled"] is False for p in body)
@@ -512,7 +512,7 @@ async def test_enabling_twice_is_harmless(client: httpx2.AsyncClient) -> None:
 async def test_disabling_stops_it_being_due_without_deleting_anything(
     client: httpx2.AsyncClient,
 ) -> None:
-    """Disabling is not a way to lose history ."""
+    """Disabling is not a way to lose history."""
     await client.post("/api/v1/providers/fixture/enable")
     response = await client.post("/api/v1/providers/fixture/disable")
 
@@ -584,7 +584,7 @@ async def test_sync_status_reports_queue_and_live_run_progress(
 
 
 async def test_sync_now_queues_and_returns_a_lineage(client: httpx2.AsyncClient) -> None:
-    """202, because the run is queued rather than performed — the API cannot spawn it ."""
+    """202, because the run is queued rather than performed — the API cannot spawn it."""
     await client.post("/api/v1/providers/fixture/enable")
     response = await client.post("/api/v1/providers/fixture/sync")
 

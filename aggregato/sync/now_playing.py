@@ -19,7 +19,7 @@ from aggregato.db.engine import transaction
 from aggregato.db.schema import provider_state, providers
 from aggregato.domain.clock import SYSTEM_CLOCK, Clock
 from aggregato.domain.enums import Capability, ErrorClass, RunStatus
-from aggregato.images.cache import register_source_on_connection
+from aggregato.images.cache import register_source
 from aggregato.providers.registry import ProviderInfo, discover_providers
 from aggregato.providers.settings import split_settings
 from aggregato.sync.retry import plan_after_failure
@@ -28,7 +28,6 @@ from aggregato.sync.runner import RunOutcome, RunRequest, execute_run
 log = logging.getLogger(__name__)
 
 NOW_PLAYING_INTERVAL = timedelta(seconds=15)
-NOW_PLAYING_STALE_AFTER = timedelta(seconds=45)
 NOW_PLAYING_WALL_CLOCK_SECONDS = 30
 NOW_PLAYING_MAX_CONCURRENT = 3
 MONITOR_WAKE_SECONDS = 1
@@ -261,7 +260,7 @@ class NowPlayingMonitor:
                 if changed_at is None:
                     changed_at = now
                 if item is not None and item.work.image_url:
-                    await register_source_on_connection(conn, item.work.image_url)
+                    await register_source(conn, item.work.image_url)
 
             await conn.execute(
                 update(provider_state)

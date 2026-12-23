@@ -150,5 +150,18 @@ layers = [
 ]
 exhaustive = false
 
+[[tool.importlinter.contracts]]
+name = "Only the API knows the web framework"
+type = "forbidden"
+source_modules = [
+    "aggregato.db",
+    "aggregato.domain",
+    "aggregato.images",
+    "aggregato.ingest",
+    "aggregato.providers",
+    "aggregato.sync",
+]
+forbidden_modules = ["fastapi", "starlette"]
+
 [tool.uv.sources]
 python-e18e = { git = "https://github.com/python-e18e/cli", rev = "1cb588e5b4a039f8c1e426287dc1191c40abbbf8" }
