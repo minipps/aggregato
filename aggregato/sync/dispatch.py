@@ -35,7 +35,7 @@ from aggregato.domain.enums import (
 from aggregato.domain.models import Cursor, RawRecord
 from aggregato.ingest.failures import capture_failure
 from aggregato.ingest.normalize_replay import records_needing_replay
-from aggregato.ingest.resolve_queue import supersede_stale_open_items
+from aggregato.ingest.resolve_queue import close_settled_questions
 from aggregato.ingest.writer import WriteContext, ensure_rating_scales, infer_deletes, write_batches
 from aggregato.providers.registry import ProviderInfo, discover_providers
 from aggregato.sync.errors import action_required, schedules_retry
@@ -651,6 +651,8 @@ async def _run_opened(
         run_started_at=now,
         config=provider_settings,
     )
+    async with transaction(engine) as conn:
+        await close_settled_questions(conn, now=now)
     await _reschedule(
         engine,
         provider_id=provider_id,
@@ -1133,15 +1135,6 @@ async def _apply_full_run_guards(
             update(provider_state)
             .where(provider_state.c.provider_id == provider_id)
             .values(last_window_item_count=item_count)
-        )
-        # A full fetch regenerated every ambiguity this provider still emits. Preserve old queue
-        # rows for audit, but close them so historical imports cannot keep presenting stale
-        # candidates or duplicate decisions to the operator.
-        await supersede_stale_open_items(
-            conn,
-            provider_id=provider_id,
-            refreshed_at=run_started_at,
-            now=run_started_at,
         )
         capabilities = set(provider.capabilities)
         if (

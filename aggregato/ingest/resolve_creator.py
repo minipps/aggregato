@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, MutableMapping
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -14,13 +14,13 @@ from aggregato.db.schema import (
     creator_aliases,
     creator_external_ids,
     creators,
-    merge_log,
     work_credits,
     works,
 )
 from aggregato.db.upsert import upsert_stmt
-from aggregato.domain.enums import AliasKind, Confidence, MediaFamily
+from aggregato.domain.enums import AliasKind, Confidence, MediaFamily, ResolutionSubject
 from aggregato.domain.models import NormalizedBatch
+from aggregato.ingest.identity import follow_merges, merge_successors
 from aggregato.ingest.titles import normalize_title
 
 
@@ -104,20 +104,9 @@ async def resolve_creators(
         manual_by_key.get((credit.position, credit.role_raw, credit.credited_as))
         for credit in batch.credits
     )
-    successors: dict[uuid.UUID, uuid.UUID] = {}
-    if has_manual_match:
-        # ponytail: This scans active merge links only for a record with a matching manual credit;
-        # if merge history grows enough to matter, index and fetch only each referenced origin.
-        rows = await conn.execute(
-            select(merge_log.c.winner_id, merge_log.c.loser_ids).where(
-                merge_log.c.subject == "creator",
-                merge_log.c.operation == "merge",
-                merge_log.c.undone_at.is_(None),
-            )
-        )
-        for row in rows:
-            for loser_id in row.loser_ids or []:
-                successors[uuid.UUID(str(loser_id))] = row.winner_id
+    # Only a record with a matching manual credit needs merge history, so only it pays for reading
+    # that history.
+    successors = await merge_successors(conn, ResolutionSubject.CREATOR) if has_manual_match else {}
     if memo is not None and not has_manual_match:
         cached = [memo.get(key) for key in keys]
         if all(resolution is not None for resolution in cached):
@@ -213,8 +202,8 @@ async def resolve_creators(
             for target_id, source_id in manual_by_key.get(
                 (credit.position, credit.role_raw, credit.credited_as), []
             )
-            if _follow_creator_merges(source_id, successors)
-            == _follow_creator_merges(automatic.creator_id, successors)
+            if follow_merges(source_id, successors)
+            == follow_merges(automatic.creator_id, successors)
         }
         if len(manual_targets) > 1:
             raise CreatorIdentityConflict(
@@ -256,17 +245,3 @@ def _memo_key(
 ) -> tuple[str, str, tuple[tuple[str, str], ...]]:
     """Keep identifier-backed and name-only results separate in the sync-scoped memo."""
     return (str(family), normalize_title(creator_name), tuple(sorted(identifiers)))
-
-
-def _follow_creator_merges(
-    creator_id: uuid.UUID, successors: Mapping[uuid.UUID, uuid.UUID]
-) -> uuid.UUID:
-    """Resolve historical creator IDs through active merge links, failing closed on cycles."""
-    seen: set[uuid.UUID] = set()
-    while creator_id in successors:
-        if creator_id in seen:
-            # Corrupt cyclic history must not make an unrelated creator look identical.
-            return creator_id
-        seen.add(creator_id)
-        creator_id = successors[creator_id]
-    return creator_id
