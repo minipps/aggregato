@@ -21,23 +21,23 @@
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "vue": "^3.5.47",
-    "vue-router": "^5.7.0"
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@e18e/eslint-plugin": "^0.8.1",
     "@eslint/json": "^2.1.2",
     "@tsconfig/node26": "^26.0.2",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/parser": "^8.75.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
-    "eslint": "^10.16.0",
-    "jsdom": "^31.2.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "vue-eslint-parser": "^10.5.1",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.2"
   }
 }
