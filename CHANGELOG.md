@@ -1,5 +1,101 @@
 # Changelog
 
+## Unreleased
+
+- Add [rootless Podman units](docs/operations.md#rootless-podman) that run the release images as
+  systemd user services, with dropped capabilities and a read-only root filesystem.
+- List Backloggd and YouTube Music among the platforms in the README, describe how a provider is
+  connected since 1.3.0, and correct the YAML examples for Hardcover, Backloggd, and YouTube Music,
+  which the configuration loader refused.
+
+## [1.3.0](https://github.com/minipps/aggregato/releases/tag/v1.3.0) — 2026-12-23 UTC
+
+### Interface
+
+- Follow the light or dark theme of the device, or a choice made in Settings.
+- Open on what is playing, the last seven days, and the works logged last. Browse the library as a
+  grid of covers, the log by day, and creators by how often they were logged. Statistics cover one
+  year or all of them, and each number leads to its entries.
+- Connect a provider in one step: its settings are saved and tried, and it is turned on only when
+  they work. Move the upkeep pages under **Manage**, with a count of what waits for you.
+- List the sync history of all providers at once. Show names, covers, and creators in match
+  questions, and find duplicates by searching for them instead of pasting ids.
+- Add a **Sign out** button that ends the session on the server.
+
+### Fixes
+
+- Stop providers that share a work from renaming it on every resync, and keep match questions open
+  until they are answered.
+- Undo merges and decisions even after later syncs.
+- Keep saved credentials when other settings of a provider change.
+- Limit wrong tokens for each client, so that a stranger or an old tab cannot lock the operator out.
+- Convert stored times with an offset to UTC on SQLite. The next sync corrects those already stored
+  if their source still reports them.
+- Find creators as typed, with accents or a leading article, and count each logged event once.
+- Accept imports of up to 50 MiB through the bundled frontend, which refused more than 1 MB.
+- Make provider checks work on PostgreSQL.
+
+### Performance
+
+- Skip records that have not changed, write in batches, and let downloads of different providers
+  overlap on SQLite.
+- Serve small copies of covers in lists, and wait before asking again for one that failed.
+- Keep search writes fast in large archives, and match words by their beginning.
+
+### Upgrade
+
+Migrations 0023 to 0028 run at startup. SQLite is copied first; take a native backup of PostgreSQL
+yourself. With your own copy of `docker/compose.yml`, add `AGGREGATO_FORWARDED_ALLOW_IPS` as
+described [in the operations guide](docs/operations.md#behind-a-reverse-proxy), or all clients share
+one limit for wrong tokens.
+
+## [1.2.4](https://github.com/minipps/aggregato/releases/tag/v1.2.4) — 2026-12-14 UTC
+
+- Send every API response with `Cache-Control: no-store`. A CDN that caches everything could store
+  private responses and serve them without credentials; see
+  [the operations guide](docs/operations.md#behind-a-cdn-or-caching-proxy).
+- Store every ISBN as ISBN-13, so that the same book from Goodreads and Hardcover becomes one work.
+  Migration 0022 rewrites stored identifiers and asks about conflicts instead of merging them.
+- List a reading that several providers logged once in the log and the statistics.
+- Add a favicon, and fix cover proportions and uneven filter rows.
+
+## [1.2.3](https://github.com/minipps/aggregato/releases/tag/v1.2.3) — 2026-12-14 UTC
+
+- Build the web interface without emulation, which had stopped the 1.2.2 frontend image.
+
+## [1.2.2](https://github.com/minipps/aggregato/releases/tag/v1.2.2) — 2026-12-14 UTC
+
+- Let the operator delete a log entry. Migration 0021 records it, so that no resync or replay brings
+  the entry back.
+- No frontend image was published for this version; use 1.2.3.
+
+## [1.2.1](https://github.com/minipps/aggregato/releases/tag/v1.2.1) — 2026-12-04 UTC
+
+- Add a Hardcover provider for books, read dates, progress, ratings, and reviews, using its official
+  GraphQL API.
+
+## [1.2.0](https://github.com/minipps/aggregato/releases/tag/v1.2.0) — 2026-11-20 UTC
+
+- Refine the interface: aligned tiles, shared status badges, a full-width heatmap, ranked lists with
+  bars, and readable sizes. Serve its typeface, Instrument Sans, from the instance itself.
+
+## [1.1.2](https://github.com/minipps/aggregato/releases/tag/v1.1.2) — 2026-11-19 UTC
+
+- Return the backend image to Python 3.14, because it could not be built on 3.15.
+- No images were published for this version; use 1.2.0.
+
+## [1.1.1](https://github.com/minipps/aggregato/releases/tag/v1.1.1) — 2026-11-14 UTC
+
+- Fix syncs that timed out after the host was restarted.
+- No backend image was published for this version; use 1.2.0.
+
+## [1.1.0](https://github.com/minipps/aggregato/releases/tag/v1.1.0) — 2026-10-26 UTC
+
+- Add providers for Serializd TV diaries, Backloggd reviews, and YouTube Music history. Serializd and
+  YouTube Music use unofficial routes; see
+  [the acquisition notes](docs/provider-acquisition-roadmap.md) for their limits.
+- Isolate CI permissions and require an approval to publish a release.
+
 ## [1.0.0](https://github.com/minipps/aggregato/releases/tag/v1.0.0) — 2026-10-01 UTC
 
 - Add a Spotify recently-played provider and a Media view for browsing works.

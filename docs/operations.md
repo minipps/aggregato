@@ -2,7 +2,7 @@
 
 ## Portable archive and restore
 
-**Settings → Download archive** requires operator authentication and is available for an on-disk
+**Settings → Download backup** requires operator authentication and is available for an on-disk
 SQLite database. It creates a ZIP with a consistent database snapshot, cached images, and public
 configuration. The database copy omits configured secrets, sessions, import and replay jobs,
 ingest-failure payloads, run logs, raw response diagnostics, and cursor state. The archive still

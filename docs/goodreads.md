@@ -10,8 +10,8 @@ In **Providers**, set Goodreads `profile_url` to either your normal profile URL 
 - `https://www.goodreads.com/user/show/155188990-mini`
 - `https://www.goodreads.com/review/list_rss/155188990-mini`
 
-Aggregato converts a profile URL to the RSS URL automatically. Enable the provider and select
-**Sync now** for the first refresh; it then refreshes daily.
+Aggregato converts a profile URL to the RSS URL automatically. **Connect** checks it and starts the
+first sync; it then refreshes daily.
 
 ```yaml
 providers:
