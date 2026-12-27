@@ -68,6 +68,9 @@ proxies `/api` to the backend container, which runs the API and scheduler. There
 no database server, message broker, or other service is needed. Set `AGGREGATO_FRONTEND_PORT` if the
 host's port 8000 is already in use.
 
+To run the same images without a root daemon, use the
+[rootless Podman units](docs/operations.md#rootless-podman) in `podman/`.
+
 Then, on the **Providers** screen:
 
 1. Pick a platform, press **Configure provider**, fill the form in and **Save configuration**. The

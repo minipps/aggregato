@@ -1,0 +1,3 @@
+# The archive: the SQLite database, cached images, and uploaded import files.
+[Volume]
+VolumeName=aggregato-data

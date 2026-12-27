@@ -62,6 +62,15 @@ def make_release_fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, bytes]]:
         "image: ghcr.io/minipps/aggregato-frontend:${AGGREGATO_VERSION:-0.1.0}\n",
         encoding="utf-8",
     )
+    (repo / "podman").mkdir()
+    for name in ("aggregato", "aggregato-frontend"):
+        (repo / f"podman/{name}.container").write_text(
+            f"[Container]\nImage=ghcr.io/minipps/{name}:0.1.0\n", encoding="utf-8"
+        )
+    (repo / "docs").mkdir()
+    (repo / "docs/operations.md").write_text(
+        "docker run ghcr.io/minipps/aggregato:0.1.0 -C /data\n", encoding="utf-8"
+    )
 
     identity = {
         **os.environ,
@@ -119,6 +128,9 @@ def make_release_fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, bytes]]:
         for path in (
             "README.md",
             "docker/compose.yml",
+            "podman/aggregato.container",
+            "podman/aggregato-frontend.container",
+            "docs/operations.md",
             "pyproject.toml",
             "frontend/package.json",
             "frontend/package-lock.json",
@@ -171,6 +183,10 @@ def test_release_updates_both_documented_image_tags(tmp_path: Path) -> None:
     assert "published backend and frontend `0.1.1` images" in (repo / "README.md").read_text()
     compose = (repo / "docker/compose.yml").read_text()
     assert compose.count("${AGGREGATO_VERSION:-0.1.1}") == 2
+    for name in ("aggregato", "aggregato-frontend"):
+        unit = (repo / f"podman/{name}.container").read_text()
+        assert f"Image=ghcr.io/minipps/{name}:0.1.1\n" in unit
+    assert "aggregato:0.1.1 " in (repo / "docs/operations.md").read_text()
     assert json.loads((repo / "frontend/package.json").read_text())["version"] == "0.1.1"
     assert 'version = "0.1.1"' in (repo / "pyproject.toml").read_text()
     assert 'version = "0.1.1"' in (repo / "uv.lock").read_text()
