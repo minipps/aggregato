@@ -331,17 +331,14 @@ async function remove(entry: Entry): Promise<void> {
 .opinion__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1) var(--space-3);
   margin-bottom: var(--space-2);
 }
 
-.opinion__head .muted {
-  font-weight: 400;
-}
-
 .opinion__liked {
   display: flex;
+  align-self: center;
   color: var(--liked);
 }
 
@@ -353,7 +350,6 @@ async function remove(entry: Entry): Promise<void> {
 
 .origins {
   padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
 }
 
 .origins .table-scroll {

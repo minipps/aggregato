@@ -198,7 +198,7 @@ function move(event: KeyboardEvent): void {
 
 .square {
   aspect-ratio: 1;
-  border-radius: 3px;
+  border-radius: 30%;
   background: color-mix(in srgb, var(--accent) var(--strength, 0%), var(--surface-raised));
 }
 

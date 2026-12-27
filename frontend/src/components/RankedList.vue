@@ -76,9 +76,9 @@ const highest = computed(() => Math.max(1, ...props.items.map(({ count }) => cou
 
 .ranked__bar {
   display: block;
-  height: 4px;
+  height: 0.4rem;
   margin-top: var(--space-1);
-  border-radius: 0 4px 4px 0;
+  border-radius: var(--radius-pill);
   background: var(--accent);
 }
 </style>

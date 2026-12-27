@@ -178,7 +178,7 @@ onUnmounted(() => window.removeEventListener('keydown', keys))
 }
 
 .queue__active {
-  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .queue__from {

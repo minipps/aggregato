@@ -97,9 +97,7 @@ function check(event: Event): void {
   justify-content: space-between;
   height: 100%;
   padding: 10%;
-  background:
-    linear-gradient(160deg, color-mix(in srgb, var(--type) 26%, transparent), transparent 70%),
-    var(--surface);
+  background: color-mix(in srgb, var(--type) 14%, var(--inset));
   color: var(--type);
 }
 
@@ -112,9 +110,10 @@ function check(event: Event): void {
   display: -webkit-box;
   overflow: hidden;
   color: var(--text);
+  font-family: var(--font-round);
   font-size: var(--size-sm);
-  font-weight: 600;
-  line-height: 1.25;
+  font-weight: 700;
+  line-height: 1.3;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;

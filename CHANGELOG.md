@@ -7,6 +7,11 @@
 - List Backloggd and YouTube Music among the platforms in the README, describe how a provider is
   connected since 1.3.0, and correct the YAML examples for Hardcover, Backloggd, and YouTube Music,
   which the configuration loader refused.
+- Give the app a cat as its mark: *gato* is Spanish for cat. The four tiles of the old one are still
+  there, now with ears.
+- Soften the interface in both themes: rounded headings, round controls, and flat cards without
+  outlines. Entries of a day share one card, the themes in Settings are one switch, and a cat sleeps
+  on pages that have nothing to show.
 
 ## [1.3.0](https://github.com/minipps/aggregato/releases/tag/v1.3.0) — 2026-12-23 UTC
 

@@ -52,7 +52,7 @@ function details(entry: Entry): string {
   <div :class="['days', { 'days--by-day': byDay, 'days--one-work': !showWork }]">
     <section v-for="group in groups" :key="`${group.key}-${group.entries[0]!.id}`">
       <h2 v-if="byDay" class="day">{{ group.label }}</h2>
-      <ul class="entries">
+      <ul class="card rows">
         <li v-for="entry in group.entries" :key="entry.id" class="entry">
           <CoverArt
             v-if="showWork"
@@ -112,16 +112,7 @@ function details(entry: Entry): string {
 }
 
 .day {
-  margin: 0;
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border);
-  font-size: var(--size-md);
-}
-
-.entries {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  font-size: var(--size-lg);
 }
 
 /* A row's columns are fixed apart from the title, so ratings, sources, and times line up down the
@@ -131,16 +122,15 @@ function details(entry: Entry): string {
   grid-template-columns: auto minmax(0, 1fr) 7rem 13rem var(--when);
   align-items: center;
   column-gap: var(--space-4);
-  padding: var(--space-2) 0;
+}
+
+.rows > .entry {
+  padding-block: var(--space-3);
 }
 
 /* A sixth column, only where it is used: an empty one would still take up its gap. */
 .entry:has(> .entry__delete) {
   grid-template-columns: auto minmax(0, 1fr) 7rem 13rem var(--when) auto;
-}
-
-.entry + .entry {
-  border-top: 1px solid var(--border);
 }
 
 .entry p {
@@ -218,11 +208,14 @@ function details(entry: Entry): string {
   color: var(--danger);
 }
 
-@container (max-width: 46rem) {
-  .entry,
+@container (max-width: 49rem) {
+  .entry {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+
   .entry:has(> .entry__delete) {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
-    column-gap: var(--space-3);
   }
 
   .entry__cover {

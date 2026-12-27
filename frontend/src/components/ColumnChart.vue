@@ -76,8 +76,8 @@ const highest = computed(() => Math.max(1, ...props.columns.map(({ count }) => c
 
 .columns__bar {
   flex: none;
-  width: min(1.5rem, 70%);
-  border-radius: 4px 4px 0 0;
+  width: min(1.75rem, 70%);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   background: var(--accent);
   transition: filter var(--fast) ease-out;
 }

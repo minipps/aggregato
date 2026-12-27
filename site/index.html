@@ -3,377 +3,274 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Aggregato — every log, one archive you own</title>
-  <meta name="description" content="Aggregato pulls your films, series, books, anime and listens out of the platforms you log them on and keeps them in one self-hosted database you own." />
+  <title>Aggregato: all your logs, curled up in one place</title>
+  <meta name="description" content="Aggregato collects the films, series, anime, books, music and games you log on other platforms, and keeps them in one self-hosted archive you own." />
   <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#11111b" />
+  <link rel="canonical" href="https://minipps.github.io/aggregato/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://minipps.github.io/aggregato/" />
   <meta property="og:title" content="Aggregato" />
-  <meta property="og:description" content="Every film, album, book and episode you've logged, in one self-hosted archive you own." />
-  <meta property="og:image" content="screenshots/stats.webp" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2311111b'/%3E%3Cpath d='M6 18V6m0 12h12M9 15V10m3 5V7m3 8v-3' fill='none' stroke='%2389b4fa' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <meta property="og:description" content="All your logs, curled up in one place: a self-hosted archive of what you watch, read, play and listen to." />
+  <meta property="og:image" content="https://minipps.github.io/aggregato/social.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A cat asleep on top of the words “All your logs, curled up in one place.”" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="preload" href="fonts/zen-maru-gothic.woff2" as="font" type="font/woff2" crossorigin />
   <style>
-    /* Catppuccin Mocha, the same tokens as frontend/src/styles/main.css. No web fonts: a page for a
-       tool that makes zero outbound requests by default should not make any of its own either. */
+    /* The fonts are served from here: a page for a tool that contacts nobody by default should not
+       make its readers contact a font host. */
+    @font-face { font-family: 'Zen Maru Gothic'; src: url(fonts/zen-maru-gothic.woff2) format('woff2'); font-weight: 700; font-display: swap; }
+    @font-face { font-family: 'Instrument Sans'; src: url(fonts/instrument-sans.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+
+    /* Catppuccin Mocha, the dark theme of frontend/src/styles/main.css. */
     :root {
       color-scheme: dark;
-      --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-      --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+      --crust: #11111b;
+      --mantle: #181825;
+      --base: #1e1e2e;
+      --surface0: #313244;
+      --surface1: #45475a;
+      --muted: #a6adc8;
+      --soft: #bac2de;
+      --text: #cdd6f4;
+      --blue: #89b4fa;
+      --lavender: #b4befe;
+      --pink: #f5c2e7;
+      --yellow: #f9e2af;
 
-      --ctp-base: #1e1e2e;
-      --ctp-mantle: #181825;
-      --ctp-crust: #11111b;
-      --ctp-surface0: #313244;
-      --ctp-surface1: #45475a;
-      --ctp-surface2: #585b70;
-      --ctp-overlay1: #7f849c;
-      --ctp-subtext0: #a6adc8;
-      --ctp-subtext1: #bac2de;
-      --ctp-text: #cdd6f4;
-      --ctp-blue: #89b4fa;
-      --ctp-lavender: #b4befe;
-      --ctp-sapphire: #74c7ec;
-      --ctp-teal: #94e2d5;
-      --ctp-green: #a6e3a1;
-      --ctp-yellow: #f9e2af;
-      --ctp-peach: #fab387;
-      --ctp-red: #f38ba8;
-      --ctp-mauve: #cba6f7;
-      --ctp-pink: #f5c2e7;
+      /* One colour for each media type, as in the app. */
+      --film: #fab387;
+      --tv: #74c7ec;
+      --anime: #f5c2e7;
+      --book: #94e2d5;
+      --track: #cba6f7;
+      --game: #a6e3a1;
 
-      --bg: var(--ctp-crust);
-      --text: var(--ctp-text);
-      --muted: var(--ctp-subtext0);
-      --accent: var(--ctp-blue);
-      --radius: 1rem;
-      --radius-xl: 1.5rem;
-      --wrap: min(100% - 2rem, 76rem);
-      --ease: cubic-bezier(0.16, 0.84, 0.44, 1);
+      --round: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', ui-rounded, system-ui, sans-serif;
+      --sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+      --space: clamp(5rem, 11vw, 8.5rem);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
     body {
       margin: 0;
-      font-family: var(--font-sans);
-      font-size: 17px;
-      line-height: 1.6;
-      background: var(--bg);
+      background: var(--crust);
       color: var(--text);
+      font: 1.0625rem/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
       overflow-x: clip;
     }
-    img { max-width: 100%; height: auto; display: block; }
-    a { color: var(--accent); }
-    :focus-visible { outline: 2px solid var(--ctp-lavender); outline-offset: 3px; border-radius: 4px; }
-    .wrap { width: var(--wrap); margin-inline: auto; }
-    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .eyebrow {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--ctp-overlay1);
-      margin: 0 0 1rem;
-    }
-    h1, h2, h3 { line-height: 1.05; letter-spacing: -0.035em; margin: 0; }
-    h2 { font-size: clamp(2.2rem, 5.5vw, 4.2rem); font-weight: 800; }
-    p { margin: 0 0 1em; }
+    h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    h1, h2, h3 { font-family: var(--round); font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+    h2 { font-size: clamp(1.9rem, 4vw, 2.75rem); }
+    h3 { font-size: 1.3rem; }
+    p { text-wrap: pretty; }
+    img, svg { display: block; }
+    img { max-width: 100%; height: auto; }
+    a { color: var(--blue); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+    a:hover { color: var(--lavender); }
+    :focus-visible { outline: 2px solid var(--lavender); outline-offset: 4px; border-radius: 0.5rem; }
+    code { font-family: var(--mono); font-size: 0.86em; padding: 0.12em 0.4em; border-radius: 0.4em; background: var(--base); overflow-wrap: anywhere; }
+    .wrap { width: min(100% - 2.5rem, 72rem); margin-inline: auto; }
+    .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .icon { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .film { --c: var(--film); } .tv { --c: var(--tv); } .anime { --c: var(--anime); }
+    .book { --c: var(--book); } .track { --c: var(--track); } .game { --c: var(--game); }
 
     /* ---------- Top bar ---------- */
-    .topbar {
-      position: sticky; top: 0; z-index: 20;
-      background: color-mix(in srgb, var(--ctp-mantle) 82%, transparent);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--ctp-surface0);
-    }
-    .topbar nav { display: flex; align-items: center; gap: 0.5rem 1rem; padding: 0.7rem 0; flex-wrap: wrap; }
-    .brand {
-      font-weight: 750; color: var(--text); text-decoration: none; letter-spacing: -0.01em;
-      padding: 0.25rem 0.8rem; border-radius: 999px; background: var(--ctp-surface0);
-      transition: background 0.2s, color 0.2s;
-    }
-    .brand:hover { background: var(--accent); color: var(--ctp-crust); }
-    .topbar ul { display: flex; gap: 0.25rem; list-style: none; margin: 0 0 0 auto; padding: 0; font-size: 0.92rem; flex-wrap: wrap; }
-    .topbar ul a { display: block; padding: 0.25rem 0.8rem; border-radius: 999px; color: var(--muted); text-decoration: none; transition: background 0.2s, color 0.2s; }
-    .topbar ul a:hover { background: var(--ctp-surface0); color: var(--text); }
-    .topbar ul a.gh { color: var(--ctp-lavender); background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 650; }
+    .top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--crust) 88%, transparent); backdrop-filter: blur(10px); }
+    .top nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4rem; }
+    .brand { display: inline-flex; align-items: center; gap: 0.6rem; font: 700 1.2rem var(--round); color: var(--text); text-decoration: none; }
+    .brand svg { width: 1.6rem; height: 1.6rem; color: var(--blue); }
+    .top ul { display: flex; gap: 0.25rem; }
+    .top li a { display: block; padding: 0.55rem 0.9rem; border-radius: 99px; color: var(--muted); font-size: 0.97rem; text-decoration: none; transition: background 0.2s, color 0.2s; }
+    .top li a:hover { background: var(--base); color: var(--text); }
 
-    /* ---------- Hero ---------- */
-    .hero { position: relative; overflow-x: clip; padding: clamp(3rem, 8vw, 6.5rem) 0 0; isolation: isolate; }
-    .hero::before {
-      /* Two soft washes in the accent hues; the only decoration that is not the product itself. */
-      content: ""; position: absolute; inset: -10rem 0 auto; height: 60rem; z-index: -1;
-      background:
-        radial-gradient(40rem 26rem at 18% 20%, color-mix(in srgb, var(--ctp-mauve) 20%, transparent), transparent 70%),
-        radial-gradient(44rem 30rem at 85% 45%, color-mix(in srgb, var(--ctp-blue) 18%, transparent), transparent 70%);
-    }
-    .hero h1 {
-      font-size: clamp(3rem, 10.5vw, 9rem);
-      font-weight: 850;
-      letter-spacing: -0.055em;
-      line-height: 0.9;
-      max-width: 12ch;
-    }
-    .hero h1 .grad {
-      background: linear-gradient(100deg, var(--ctp-blue), var(--ctp-mauve) 45%, var(--ctp-pink) 70%, var(--ctp-peach));
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-    }
-    .hero-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2rem 4rem; align-items: end; }
-    .hero .lede { font-size: clamp(1.1rem, 1.6vw, 1.3rem); color: var(--ctp-subtext1); max-width: 34ch; }
-    .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
-    .btn {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      padding: 0.8rem 1.4rem; border-radius: 999px; font-weight: 700; text-decoration: none;
-      transition: transform 0.25s var(--ease), background 0.2s, box-shadow 0.25s;
-    }
-    .btn:hover { transform: translateY(-2px); }
-    .btn--primary { background: var(--accent); color: var(--ctp-crust); box-shadow: 0 8px 30px color-mix(in srgb, var(--accent) 35%, transparent); }
-    .btn--primary:hover { background: var(--ctp-lavender); }
-    .btn--ghost { color: var(--text); background: var(--ctp-surface0); }
-    .btn--ghost:hover { background: var(--ctp-surface1); }
+    /* ---------- Hero: a cat asleep on top of the app, in front of the moon ---------- */
+    .hero { position: relative; padding-top: clamp(2.5rem, 7vw, 5.5rem); }
+    .hero h1 { max-width: 11em; font-size: clamp(2.4rem, 5.6vw, 4.1rem); line-height: 1.14; }
+    .hero p { max-width: 31rem; margin-top: 1.4rem; font-size: 1.15rem; color: var(--soft); }
+    .buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+    .button { padding: 0.75rem 1.5rem; border-radius: 99px; background: var(--base); color: var(--text); font-weight: 600; text-decoration: none; transition: background 0.2s, color 0.2s; }
+    .button:hover { background: var(--surface0); color: var(--text); }
+    .button--main { background: var(--blue); color: var(--crust); }
+    .button--main:hover { background: var(--lavender); color: var(--crust); }
+    .desk { position: relative; margin-top: clamp(3rem, 6vw, 4.5rem); }
+    .frame { display: block; overflow: hidden; border: 1px solid var(--surface0); border-radius: 1.25rem; background: var(--crust); }
+    .desk .frame { position: relative; z-index: 1; border-color: var(--surface1); }
+    .moon { position: absolute; right: -1rem; bottom: calc(100% - 9rem); width: clamp(15rem, 40vw, 29rem); aspect-ratio: 1; border-radius: 50%; background: var(--base); }
+    .star { position: absolute; right: 27rem; top: -13rem; width: 1rem; fill: var(--yellow); }
+    .star + .star { right: 2.5rem; top: -17rem; width: 0.7rem; }
 
-    /* The convergence: platform chips drift around a tilted screenshot of the archive. */
-    .stage { position: relative; margin-top: clamp(3rem, 7vw, 5rem); perspective: 1800px; }
-    .stage .shot {
-      transform: rotateX(18deg) rotateZ(-2deg) scale(0.94);
-      transform-origin: 50% 0;
-      border-radius: var(--radius-xl);
-      overflow: hidden;
-      border: 1px solid var(--ctp-surface1);
-      box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(137, 180, 250, 0.08), 0 -20px 80px -30px color-mix(in srgb, var(--ctp-mauve) 50%, transparent);
-      transition: transform 1.2s var(--ease);
-      mask-image: linear-gradient(to bottom, #000 55%, transparent 98%);
-    }
-    .stage:hover .shot { transform: rotateX(8deg) rotateZ(-1deg) scale(0.97); }
-    .chips { list-style: none; margin: 0; padding: 0; }
-    .chip {
-      position: absolute; z-index: 2;
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      padding: 0.55rem 1rem 0.55rem 0.7rem;
-      border-radius: 999px;
-      background: color-mix(in srgb, var(--ctp-base) 88%, transparent);
-      backdrop-filter: blur(8px);
-      border: 1px solid var(--ctp-surface1);
-      font-weight: 650; font-size: 0.95rem; white-space: nowrap;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      animation: bob 6s ease-in-out infinite;
-    }
-    .chip i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); }
-    .chip small { color: var(--muted); font-weight: 500; font-family: var(--font-mono); font-size: 0.75rem; }
-    .chip:nth-child(1) { --c: var(--ctp-peach);    top: -4%;  left: 4%;  animation-delay: -1s; }
-    .chip:nth-child(2) { --c: var(--ctp-mauve);    top: 10%;  right: 2%; animation-delay: -3s; }
-    .chip:nth-child(3) { --c: var(--ctp-pink);     top: 34%;  left: -2%; animation-delay: -2s; }
-    .chip:nth-child(4) { --c: var(--ctp-green);    top: 44%;  right: -1%; animation-delay: -4s; }
-    .chip:nth-child(5) { --c: var(--ctp-teal);     top: 62%;  left: 10%; animation-delay: -5s; }
-    .chip:nth-child(6) { --c: var(--ctp-sapphire); top: 70%;  right: 12%; animation-delay: -0.5s; }
-    @keyframes bob { 50% { transform: translateY(-10px); } }
+    .cat { fill: var(--mantle); stroke: var(--lavender); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+    .cat .line { fill: none; }
+    .cat .inner { stroke: var(--mantle); stroke-width: 11; fill: none; }
+    .cat .outer { stroke-width: 17; fill: none; }
+    .cat .ear { stroke: var(--pink); stroke-width: 5; }
+    .cat .blush { fill: var(--pink); stroke: none; opacity: 0.5; }
+    .cat .awake { opacity: 0; }
+    .cat .eye { fill: var(--lavender); stroke: none; }
+    .cat .glint { fill: var(--crust); stroke: none; }
+    /* The drawing's ledge is at 180 of its 240 units, and has to meet the top edge of the frame. */
+    .cat--desk { position: absolute; z-index: 2; right: clamp(3rem, 12vw, 10rem); width: clamp(11rem, 25vw, 17rem); top: 0; translate: 0 -75%; }
+    .cat--desk .tail { transform-origin: 214px 168px; animation: tail 7s ease-in-out infinite; }
+    .cat--desk .asleep { animation: asleep 11s step-end infinite; }
+    .cat--desk .awake { animation: awake 11s step-end infinite; }
+    .cat--desk:hover .asleep { animation: none; opacity: 0; }
+    .cat--desk:hover .awake { animation: none; opacity: 1; }
+    @keyframes tail { 0%, 55%, 100% { transform: rotate(0); } 66% { transform: rotate(-9deg); } 78% { transform: rotate(5deg); } 88% { transform: rotate(-3deg); } }
+    @keyframes asleep { 0% { opacity: 1; } 84% { opacity: 0; } 89% { opacity: 1; } 90.5% { opacity: 0; } 97% { opacity: 1; } }
+    @keyframes awake { 0% { opacity: 0; } 84% { opacity: 1; } 89% { opacity: 0; } 90.5% { opacity: 1; } 97% { opacity: 0; } }
 
-    /* ---------- Marquee of mixed log entries ---------- */
-    .ticker { overflow: hidden; padding: 2rem 0; border-block: 1px solid var(--ctp-surface0); background: var(--ctp-mantle); display: grid; gap: 1rem; margin-top: -4rem; position: relative; z-index: 3; }
-    .ticker .row { display: flex; width: max-content; gap: 1rem; animation: slide 60s linear infinite; }
-    .ticker .row:nth-child(2) { animation-direction: reverse; animation-duration: 75s; }
-    .ticker:hover .row { animation-play-state: paused; }
-    @keyframes slide { to { transform: translateX(-50%); } }
-    .entry {
-      display: flex; align-items: baseline; gap: 0.6rem;
-      padding: 0.6rem 1.1rem; border-radius: var(--radius);
-      background: var(--ctp-base); border: 1px solid var(--ctp-surface0);
-      white-space: nowrap; font-size: 0.95rem;
-    }
-    .entry b { font-weight: 700; }
-    .entry span { color: var(--muted); font-size: 0.85rem; }
-    .entry em { font-style: normal; font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; padding: 0.1rem 0.5rem; border-radius: 999px; color: var(--ctp-crust); background: var(--c); }
-    .film { --c: var(--ctp-peach); } .track { --c: var(--ctp-mauve); } .book { --c: var(--ctp-green); } .anime { --c: var(--ctp-pink); } .tv { --c: var(--ctp-yellow); }
+    /* ---------- What it does ---------- */
+    .what { padding-top: var(--space); }
+    .what .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 3rem clamp(2.5rem, 6vw, 5.5rem); align-items: center; }
+    .what dl { display: grid; gap: 1.5rem; margin-top: 2.25rem; }
+    .what dt { font: 700 1.15rem/1.35 var(--round); }
+    .what dd { margin-top: 0.25rem; color: var(--muted); }
+    .log { padding: 0.75rem clamp(1rem, 2.4vw, 1.75rem); border-radius: 1.5rem; background: var(--mantle); }
+    .log li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 1rem; align-items: center; padding: 1.05rem 0; }
+    .log li + li { border-top: 1px solid var(--base); }
+    .log .art { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.9rem; background: color-mix(in srgb, var(--c) 14%, var(--base)); color: var(--c); }
+    .log b { display: block; font-weight: 600; line-height: 1.35; }
+    .log small { display: block; color: var(--muted); font-size: 0.9rem; }
+    .log .end { text-align: right; }
+    .log .end b { font-weight: 500; white-space: nowrap; }
+    .log .star-mark { color: var(--yellow); }
 
-    /* ---------- Zero ---------- */
-    .zero { padding: clamp(5rem, 12vw, 9rem) 0; }
-    .zero .wrap { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1rem 4rem; }
-    .zero .big {
-      font-size: clamp(10rem, 32vw, 26rem); font-weight: 900; line-height: 0.75; letter-spacing: -0.08em;
-      color: transparent; -webkit-text-stroke: 2px var(--ctp-surface2);
-      background: linear-gradient(180deg, var(--ctp-green), transparent 85%); -webkit-background-clip: text; background-clip: text;
-    }
-    .zero h2 { max-width: 14ch; }
-    .zero p { color: var(--ctp-subtext1); font-size: 1.15rem; max-width: 46ch; margin-top: 1.25rem; }
+    /* ---------- Quiet by default ---------- */
+    .quiet { padding-top: var(--space); }
+    .quiet .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem clamp(2.5rem, 6vw, 5.5rem); padding: clamp(2rem, 5vw, 4rem); border-radius: 2rem; background: var(--mantle); }
+    .quiet p { color: var(--soft); }
+    .quiet p + p { margin-top: 1rem; }
 
-    /* ---------- Principles ---------- */
-    .principles { padding-bottom: clamp(4rem, 10vw, 8rem); }
-    .principles ol { list-style: none; margin: 3rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(12, 1fr); gap: 1.5rem; align-items: start; counter-reset: p; }
-    .principles li {
-      counter-increment: p; position: relative;
-      padding: 2rem; border-radius: var(--radius-xl);
-      background: linear-gradient(160deg, var(--ctp-base), var(--ctp-mantle));
-      border: 1px solid var(--ctp-surface0);
-      overflow: hidden;
-      transition: transform 0.4s var(--ease), border-color 0.3s;
-    }
-    .principles li:hover { transform: translateY(-4px) rotate(-0.4deg); border-color: var(--c); }
-    .principles li::before {
-      content: counter(p, decimal-leading-zero);
-      position: absolute; right: -0.5rem; bottom: -3.2rem;
-      font-size: 9rem; font-weight: 900; letter-spacing: -0.06em; line-height: 1;
-      color: color-mix(in srgb, var(--c) 10%, transparent);
-    }
-    .principles h3 { font-size: 1.5rem; margin-bottom: 0.75rem; color: var(--c); letter-spacing: -0.02em; }
-    .principles p { color: var(--ctp-subtext1); margin: 0; position: relative; }
-    .principles li:nth-child(1) { --c: var(--ctp-blue);  grid-column: 1 / span 7; }
-    .principles li:nth-child(2) { --c: var(--ctp-peach); grid-column: 8 / span 5; margin-top: 3rem; }
-    .principles li:nth-child(3) { --c: var(--ctp-mauve); grid-column: 2 / span 5; }
-    .principles li:nth-child(4) { --c: var(--ctp-green); grid-column: 7 / span 6; }
-    .principles li:nth-child(5) { --c: var(--ctp-pink);  grid-column: 3 / span 8; }
-
-    /* ---------- Tour: sticky stacked cards ---------- */
-    .tour { padding: clamp(4rem, 10vw, 7rem) 0; background: var(--ctp-mantle); border-block: 1px solid var(--ctp-surface0); }
-    .tour header { margin-bottom: 3rem; display: flex; justify-content: space-between; align-items: end; gap: 1rem 3rem; flex-wrap: wrap; }
-    .tour header p { color: var(--muted); max-width: 40ch; margin: 0; }
-    .stack { list-style: none; margin: 0; padding: 0; }
-    .card {
-      position: sticky; top: calc(5rem + var(--i) * 1.25rem);
-      display: grid; grid-template-columns: 1fr 1.9fr; gap: 2rem; align-items: center;
-      padding: clamp(1.25rem, 3vw, 2.25rem);
-      margin-bottom: 4rem;
-      border-radius: var(--radius-xl);
-      background: var(--ctp-base);
-      border: 1px solid var(--ctp-surface1);
-      box-shadow: 0 -12px 40px rgba(17, 17, 27, 0.8);
-    }
-    .card:last-child { margin-bottom: 0; }
-    .card .num { font-family: var(--font-mono); font-size: 0.8rem; color: var(--c); letter-spacing: 0.1em; }
-    .card h3 { font-size: clamp(1.6rem, 3vw, 2.4rem); margin: 0.5rem 0 1rem; }
-    .card p { color: var(--ctp-subtext1); }
-    .card ul { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.95rem; }
-    .card ul li::marker { color: var(--c); }
-    .card a.frame { display: block; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--ctp-surface0); box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.7); transition: transform 0.4s var(--ease); }
-    .card a.frame:hover { transform: scale(1.015); }
-    .card:nth-child(1) { --i: 0; --c: var(--ctp-blue); }
-    .card:nth-child(2) { --i: 1; --c: var(--ctp-peach); }
-    .card:nth-child(3) { --i: 2; --c: var(--ctp-mauve); }
-    .card:nth-child(4) { --i: 3; --c: var(--ctp-yellow); }
-    .card:nth-child(5) { --i: 4; --c: var(--ctp-green); }
-    .card:nth-child(6) { --i: 5; --c: var(--ctp-teal); }
+    /* ---------- Screens ---------- */
+    .screens { padding-top: var(--space); }
+    .intro { max-width: 42rem; }
+    .intro p { margin-top: 1rem; color: var(--muted); }
+    .screens ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.5rem clamp(1.5rem, 3vw, 2.5rem); margin-top: 3rem; }
+    .screens .frame { transition: border-color 0.2s; }
+    .screens .frame:hover { border-color: var(--lavender); }
+    .screens h3 { margin-top: 1.25rem; }
+    .screens li p { margin-top: 0.35rem; color: var(--muted); }
 
     /* ---------- Platforms ---------- */
-    .platforms { padding: clamp(4rem, 10vw, 8rem) 0; }
-    .platforms .intro { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 4rem; align-items: end; margin-bottom: 3rem; }
-    .platforms .intro p { color: var(--muted); margin: 0; }
-    .plist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ctp-surface0); }
-    .plist li {
-      display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1.3fr) minmax(0, 1.3fr) 7.5rem; gap: 0.5rem 2rem; align-items: baseline;
-      padding: 1.4rem 1rem; border-bottom: 1px solid var(--ctp-surface0);
-      transition: background 0.3s, padding 0.4s var(--ease);
-    }
-    .plist li:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 12%, transparent), transparent 70%); padding-left: 1.75rem; }
-    .plist strong { font-size: clamp(1.4rem, 3vw, 2.1rem); letter-spacing: -0.03em; color: var(--c); }
-    .plist .what { color: var(--text); }
-    .plist .need { color: var(--muted); font-size: 0.92rem; }
-    .plist .when { font-family: var(--font-mono); font-size: 0.78rem; padding: 0.25rem 0.7rem; border-radius: 999px; background: var(--ctp-surface0); color: var(--ctp-subtext1); white-space: nowrap; justify-self: end; }
-    .plist li:nth-child(1) { --c: var(--ctp-teal); }
-    .plist li:nth-child(2) { --c: var(--ctp-mauve); }
-    .plist li:nth-child(3) { --c: var(--ctp-pink); }
-    .plist li:nth-child(4) { --c: var(--ctp-peach); }
-    .plist li:nth-child(5) { --c: var(--ctp-green); }
-    .plist li:nth-child(6) { --c: var(--ctp-yellow); }
-    .platforms .more { margin-top: 2rem; color: var(--muted); }
+    .platforms { padding-top: var(--space); }
+    .kinds { margin-top: 2.5rem; }
+    .kinds > li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0.5rem 2rem; padding: 1.75rem 0; border-top: 1px solid var(--surface0); }
+    .kinds h3 { display: flex; align-items: center; gap: 0.65rem; align-self: start; font-size: 1.15rem; color: var(--c); }
+    .kinds ul { display: grid; gap: 1.4rem; }
+    .kinds li li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) auto; gap: 0 1.5rem; }
+    .kinds b { font-weight: 600; }
+    .kinds small { display: block; color: var(--muted); font-size: 0.95rem; }
+    .kinds .when { color: var(--muted); font-size: 0.95rem; text-align: right; white-space: nowrap; }
+    .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2.5rem; padding-top: 1.75rem; border-top: 1px solid var(--surface0); color: var(--muted); font-size: 0.97rem; }
+    .notes b { color: var(--text); font-weight: 600; }
 
-    /* ---------- Setup ---------- */
-    .setup { padding: clamp(1rem, 3vw, 2rem) 0 clamp(4rem, 10vw, 8rem); position: relative; isolation: isolate; }
-    .setup::before {
-      content: ""; position: absolute; inset: 0; z-index: -1;
-      background: radial-gradient(50rem 30rem at 85% 35%, color-mix(in srgb, var(--ctp-green) 10%, transparent), transparent 70%);
-    }
-    .setup .cols { display: grid; grid-template-columns: 1fr 1.5fr; gap: 3rem 5rem; align-items: start; }
-    .setup .cols > * { min-width: 0; }
-    .setup .aside { position: sticky; top: 6rem; }
-    .setup .aside h2 { margin-bottom: 1.25rem; }
-    .setup .aside p { color: var(--ctp-subtext1); }
-    .needs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
-    .needs li { font-family: var(--font-mono); font-size: 0.8rem; padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--ctp-surface1); color: var(--ctp-subtext1); }
-    .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
-    .steps > li { counter-increment: s; position: relative; padding: 0 0 3rem 4.5rem; }
-    .steps > li::before {
-      content: counter(s); position: absolute; left: 0; top: -0.2rem;
-      width: 3rem; height: 3rem; display: grid; place-items: center;
-      border-radius: 50%; font-weight: 800; font-size: 1.2rem;
-      background: var(--ctp-base); color: var(--ctp-green); border: 2px solid var(--ctp-green);
-    }
-    .steps > li::after { content: ""; position: absolute; left: calc(1.5rem - 1px); top: 3.2rem; bottom: 0.4rem; width: 2px; background: linear-gradient(var(--ctp-surface1), transparent); }
-    .steps > li:last-child { padding-bottom: 0; }
-    .steps > li:last-child::after { display: none; }
-    .steps h3 { font-size: 1.45rem; margin-bottom: 0.6rem; }
-    .steps p { color: var(--ctp-subtext1); }
-    .steps ol { color: var(--ctp-subtext1); padding-left: 1.2rem; }
-    .steps ol li { margin-bottom: 0.4rem; }
-    .steps b { color: var(--text); }
-    .term {
-      position: relative; margin: 1rem 0 1.25rem;
-      border-radius: var(--radius); overflow: hidden;
-      background: var(--ctp-mantle); border: 1px solid var(--ctp-surface0);
-    }
-    .term .bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.9rem; background: var(--ctp-base); border-bottom: 1px solid var(--ctp-surface0); font-family: var(--font-mono); font-size: 0.75rem; color: var(--ctp-overlay1); }
-    .term .bar i { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--ctp-surface1); }
-    .term .bar i:nth-child(1) { background: var(--ctp-red); } .term .bar i:nth-child(2) { background: var(--ctp-yellow); } .term .bar i:nth-child(3) { background: var(--ctp-green); }
-    .term .bar span { margin-left: 0.5rem; }
-    .term pre { margin: 0; padding: 1.1rem 1.2rem; overflow-x: auto; font-family: var(--font-mono); font-size: 0.88rem; line-height: 1.7; }
-    .term .c { color: var(--ctp-overlay1); } .term .k { color: var(--ctp-mauve); } .term .s { color: var(--ctp-green); } .term .v { color: var(--ctp-peach); } .term .p { color: var(--ctp-blue); user-select: none; }
-    .copy {
-      position: absolute; top: 0.35rem; right: 0.5rem;
-      font: inherit; font-size: 0.75rem; font-weight: 650; cursor: pointer;
-      padding: 0.2rem 0.7rem; border-radius: 999px; border: 1px solid var(--ctp-surface1);
-      background: var(--ctp-surface0); color: var(--ctp-subtext1);
-      transition: background 0.2s, color 0.2s;
-    }
-    .copy:hover { background: var(--accent); color: var(--ctp-crust); }
-    .note { padding: 1rem 1.2rem; border-radius: var(--radius); background: color-mix(in srgb, var(--ctp-yellow) 9%, var(--ctp-base)); border: 1px solid color-mix(in srgb, var(--ctp-yellow) 25%, transparent); color: var(--ctp-subtext1); font-size: 0.95rem; }
-    .note b { color: var(--ctp-yellow); }
-    code { font-family: var(--font-mono); font-size: 0.88em; padding: 0.1em 0.4em; border-radius: 0.35rem; background: var(--ctp-surface0); color: var(--ctp-text); }
-    pre code { font-size: inherit; padding: 0; background: none; }
+    /* ---------- Set it up ---------- */
+    .setup { padding-top: var(--space); }
+    .how { position: relative; display: inline-flex; gap: 0.25rem; margin-top: 2rem; padding: 0.3rem; border: 0; border-radius: 99px; background: var(--mantle); }
+    .how label { padding: 0.55rem 1.3rem; border-radius: 99px; color: var(--muted); font-weight: 600; cursor: pointer; transition: background 0.2s, color 0.2s; }
+    .how label:hover { color: var(--text); }
+    .how input:checked + label { background: var(--surface0); color: var(--text); }
+    .how input:focus-visible + label { outline: 2px solid var(--lavender); outline-offset: 2px; }
+    .setup:has(#docker:checked) .podman, .setup:has(#podman:checked) .docker { display: none; }
+    .steps { display: grid; gap: 2.75rem; margin-top: 2.5rem; }
+    .steps > li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0 1.5rem; }
+    .paw { width: 3.75rem; fill: var(--blue); }
+    .paw text { font: 700 21px var(--round); fill: var(--crust); text-anchor: middle; }
+    .steps > li:nth-child(2) .paw { fill: var(--lavender); }
+    .steps > li:nth-child(3) .paw { fill: var(--pink); }
+    .steps h3 { padding-top: 0.75rem; }
+    .steps p { max-width: 44rem; margin-top: 0.6rem; color: var(--soft); }
+    .steps b { font-weight: 600; color: var(--text); }
+    .code { position: relative; margin-top: 1.1rem; border-radius: 1.25rem; background: var(--mantle); }
+    .code pre { margin: 0; padding: 1.35rem 1.5rem; overflow-x: auto; font: 0.9rem/1.85 var(--mono); border-radius: inherit; }
+    .code pre code { padding: 0; background: none; font-size: inherit; overflow-wrap: normal; }
+    .code i { font-style: normal; color: #7f849c; }
+    .copy { position: absolute; top: 0.7rem; right: 0.7rem; padding: 0.4rem 0.95rem; border: 0; border-radius: 99px; background: var(--surface0); color: var(--text); font: 600 0.85rem var(--sans); cursor: pointer; transition: background 0.2s, color 0.2s; }
+    .copy:hover { background: var(--blue); color: var(--crust); }
+    .later { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem clamp(2rem, 5vw, 4rem); margin-top: 4rem; padding-top: 2.5rem; border-top: 1px solid var(--surface0); }
+    .later h3 { font-size: 1.15rem; }
+    .later p { margin-top: 0.4rem; color: var(--muted); }
 
     /* ---------- Footer ---------- */
-    footer { border-top: 1px solid var(--ctp-surface0); background: var(--ctp-mantle); padding: 4rem 0 3rem; }
-    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2rem; align-items: end; }
-    footer .mark { font-size: clamp(3rem, 12vw, 8rem); font-weight: 900; letter-spacing: -0.06em; line-height: 0.8; color: var(--ctp-surface0); }
-    footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
-    footer ul a { color: var(--muted); text-decoration: none; }
-    footer ul a:hover { color: var(--text); text-decoration: underline; }
+    footer { margin-top: var(--space); padding: 3.5rem 0 3rem; background: var(--mantle); }
+    footer .wrap { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2rem 3rem; align-items: end; }
+    footer .cat { width: 11rem; }
+    footer .cat .breath { transform-origin: 110px 118px; animation: breath 5s ease-in-out infinite; }
+    @keyframes breath { 50% { transform: scaleY(1.025); } }
+    footer p { max-width: 26rem; color: var(--muted); }
+    footer p b { font: 700 1.1rem var(--round); color: var(--text); }
+    footer ul { display: grid; grid-template-columns: auto auto; gap: 0.4rem 2rem; }
+    footer li a { color: var(--soft); text-decoration: none; }
+    footer li a:hover { color: var(--text); text-decoration: underline; }
 
-    /* ---------- Responsive ---------- */
-    @media (max-width: 60rem) {
-      .hero-grid, .zero .wrap, .platforms .intro, .setup .cols { grid-template-columns: 1fr; }
-      .setup .aside { position: static; }
-      .card { grid-template-columns: 1fr; position: static; margin-bottom: 1.5rem; }
-      .principles ol { grid-template-columns: 1fr; }
-      .principles li:nth-child(n) { grid-column: auto; margin-top: 0; }
-      .plist li { grid-template-columns: 1fr auto; }
-      .plist .what, .plist .need { grid-column: 1 / -1; }
-      .plist .when { grid-row: 1; grid-column: 2; }
+    @media (max-width: 58rem) {
+      .star { display: none; }
+      .what .wrap, .quiet .wrap, .notes { grid-template-columns: minmax(0, 1fr); }
+      .kinds > li { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+      footer .wrap { grid-template-columns: minmax(0, 1fr); }
     }
-    @media (max-width: 40rem) {
-      body { font-size: 16px; }
-      .topbar ul li:not(:last-child) { display: none; }
-      .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; }
-      .chip { position: static; animation: none; font-size: 0.85rem; }
-      .stage .shot { transform: none; }
-      .ticker { margin-top: -2rem; }
-      .steps > li { padding-left: 3.75rem; }
-      .steps > li::before { width: 2.5rem; height: 2.5rem; font-size: 1rem; }
-      .steps > li::after { left: calc(1.25rem - 1px); top: 2.8rem; }
+    @media (max-width: 44rem) {
+      .top li:nth-child(-n + 3) { display: none; }
+      .hero p { font-size: 1.08rem; }
+      /* Room for the cat, which has none beside the buttons here. */
+      .desk { margin-top: 10.5rem; }
+      .moon { width: 15rem; bottom: calc(100% - 5rem); right: 0; }
+      .star { display: block; right: 15rem; top: -6rem; }
+      .star + .star { right: 0.5rem; top: -9rem; }
+      .frame { border-radius: 0.9rem; }
+      .screens ul, .later { grid-template-columns: minmax(0, 1fr); }
+      .screens ul { gap: 2.5rem; }
+      .kinds li li { grid-template-columns: minmax(0, 1fr) auto; }
+      .kinds li li > div { grid-column: 1 / -1; grid-row: 2; }
+      .steps > li { grid-template-columns: minmax(0, 1fr); }
+      .copy { position: static; margin: 0 0 1rem 1.5rem; }
+      .code pre { padding-bottom: 0.9rem; font-size: 0.84rem; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       *, *::before, *::after { animation: none !important; transition: none !important; }
-      .ticker .row { flex-wrap: wrap; width: auto; padding-inline: 1rem; }
-      .ticker .row [aria-hidden] { display: none; }
     }
   </style>
 </head>
 <body>
-  <header class="topbar">
+  <!-- The app's own icons, from frontend/src/components/AppIcon.vue, and the paw of the setup steps. -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="i-film" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5" /></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><path d="M4 7h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM8 3l4 4 4-4" /></symbol>
+    <symbol id="i-anime" viewBox="0 0 24 24"><path d="m12 3 2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7Z" /></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M7 4h12v16H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM5 18a2 2 0 0 1 2-2h12M10 8h5" /></symbol>
+    <symbol id="i-track" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M7 8h10a5 5 0 0 1 5 5v1a3.5 3.5 0 0 1-6.3 2H8.3A3.5 3.5 0 0 1 2 14v-1a5 5 0 0 1 5-5ZM7 11v4M5 13h4M16 12h.01M18 14h.01" /></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 1Q13.5 10.5 23 12 13.5 13.5 12 23 10.5 13.5 1 12 10.5 10.5 12 1Z" /></symbol>
+    <symbol id="paw" viewBox="0 0 64 60"><ellipse cx="10.5" cy="28" rx="6" ry="8" transform="rotate(-24 10.5 28)" /><ellipse cx="23.5" cy="13" rx="6.5" ry="9" transform="rotate(-8 23.5 13)" /><ellipse cx="40.5" cy="13" rx="6.5" ry="9" transform="rotate(8 40.5 13)" /><ellipse cx="53.5" cy="28" rx="6" ry="8" transform="rotate(24 53.5 28)" /><path d="M32 24.5C45 24.5 53.5 37 53.5 46.5C53.5 55.5 46 59 39 57C34 55.5 30 55.5 25 57C18 59 10.5 55.5 10.5 46.5C10.5 37 19 24.5 32 24.5Z" /></symbol>
+  </svg>
+
+  <header class="top">
     <nav class="wrap" aria-label="Primary">
-      <a class="brand" href="#top">Aggregato</a>
+      <a class="brand" href="#top">
+        <svg viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 2.2 6.3 5.8H10V9.8H2Z" />
+          <path d="M18 2.2 13.7 5.8V9.8H18Z" opacity="0.55" />
+          <path d="M2 13.5H5.3V18A3.3 3.3 0 0 1 2 14.7Z" opacity="0.55" />
+          <path d="M9 13.5H18V14A4 4 0 0 1 14 18H9Z" />
+        </svg>
+        Aggregato
+      </a>
       <ul>
         <li><a href="#what">What it does</a></li>
-        <li><a href="#tour">Tour</a></li>
+        <li><a href="#screens">Screens</a></li>
         <li><a href="#platforms">Platforms</a></li>
         <li><a href="#setup">Set it up</a></li>
-        <li><a class="gh" href="https://github.com/minipps/aggregato">GitHub</a></li>
+        <li><a href="https://github.com/minipps/aggregato">GitHub</a></li>
       </ul>
     </nav>
   </header>
@@ -381,287 +278,265 @@
   <main id="top">
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap">
-        <div class="hero-grid">
-          <div>
-            <p class="eyebrow">Self-hosted · single-user · archive-first</p>
-            <h1 id="hero-title">Every log. <span class="grad">One archive.</span></h1>
-          </div>
-          <div>
-            <p class="lede">Aggregato pulls your films, series, books, anime and listens out of the platforms you already log them on, and keeps them in one local database you own.</p>
-            <div class="cta">
-              <a class="btn btn--primary" href="#setup">Set it up in 3 commands</a>
-              <a class="btn btn--ghost" href="https://github.com/minipps/aggregato">View source</a>
-            </div>
-          </div>
+        <h1 id="hero-title">All your logs, curled up in one place.</h1>
+        <p>Aggregato collects the films, series, anime, books, music and games you already log on other platforms, and keeps them in one self-hosted archive you own.</p>
+        <div class="buttons">
+          <a class="button button--main" href="#setup">Set it up</a>
+          <a class="button" href="https://github.com/minipps/aggregato">View on GitHub</a>
         </div>
 
-        <div class="stage">
-          <ul class="chips" aria-label="Bundled platforms">
-            <li class="chip"><i></i>Letterboxd <small>films</small></li>
-            <li class="chip"><i></i>ListenBrainz <small>listens</small></li>
-            <li class="chip"><i></i>AniList <small>anime</small></li>
-            <li class="chip"><i></i>Goodreads <small>books</small></li>
-            <li class="chip"><i></i>Koito <small>listens</small></li>
-            <li class="chip"><i></i>Spotify <small>listens</small></li>
-          </ul>
-          <div class="shot">
-            <img src="screenshots/stats.webp" width="1920" height="1200" alt="Aggregato's Stats page: 1,941 logged entries, a year-long activity heatmap, and the most logged works and creators." />
-          </div>
+        <div class="desk">
+          <div class="moon"></div>
+          <svg class="cat cat--desk" viewBox="0 0 270 240" aria-hidden="true">
+            <g class="tail">
+              <path class="outer" d="M214 166C238 168 240 186 236 202C233 216 240 226 250 222" />
+              <path class="inner" d="M214 166C238 168 240 186 236 202C233 216 240 226 250 222" />
+            </g>
+            <path d="M62 180C62 120 96 92 146 92C200 92 232 126 230 170C230 177 226 180 220 180Z" />
+            <path class="line" d="M172 179C160 152 182 134 206 144" />
+            <path d="M34 139C33 126 35 116 39 108L41 78Q42 71 48 75L65 90C74 87 84 87 93 90L110 75Q116 71 117 78L119 108C123 116 125 126 124 139C123 161 103 171 79 171C55 171 35 161 34 139Z" />
+            <path class="ear" d="M48 87L49 99M110 87L109 99" />
+            <path class="line asleep" d="M50 137q8 8 16 0M92 137q8 8 16 0" />
+            <g class="awake">
+              <ellipse class="eye" cx="58" cy="136" rx="6" ry="7.5" /><ellipse class="eye" cx="100" cy="136" rx="6" ry="7.5" />
+              <circle class="glint" cx="60" cy="133" r="2.2" /><circle class="glint" cx="102" cy="133" r="2.2" />
+            </g>
+            <path class="line" stroke-width="2.5" d="M73 147q3 5 6 0q3 5 6 0" />
+            <g class="blush"><ellipse cx="47" cy="149" rx="7" ry="4" /><ellipse cx="111" cy="149" rx="7" ry="4" /></g>
+            <path d="M50 174c0-13 22-13 22 0v13a11 11 0 0 1-22 0Z" /><path stroke-width="2" d="M58 191v3M64 191v3" />
+            <path d="M86 174c0-13 22-13 22 0v19a11 11 0 0 1-22 0Z" /><path stroke-width="2" d="M94 197v3M100 197v3" />
+          </svg>
+          <svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-star" /></svg>
+          <svg class="star" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-star" /></svg>
+          <a class="frame" href="screenshots/dashboard.webp"><img src="screenshots/dashboard.webp" width="1920" height="1200" alt="The home page of Aggregato: a song playing now, a bar for each of the last seven days, and covers of recently logged songs, films, books and anime." /></a>
         </div>
       </div>
     </section>
 
-    <section class="ticker" aria-label="Examples of entries from different platforms, side by side in one log">
-      <div class="row">
-        <div class="entry film"><em>film</em><b>Past Lives</b><span>★★★★★ · Letterboxd</span></div>
-        <div class="entry track"><em>track</em><b>Weird Fishes/Arpeggi</b><span>Radiohead · ListenBrainz</span></div>
-        <div class="entry book"><em>book</em><b>Piranesi</b><span>5 of 5 · Goodreads</span></div>
-        <div class="entry anime"><em>anime</em><b>Frieren</b><span>9.5 of 10 · AniList</span></div>
-        <div class="entry track"><em>track</em><b>Dreams</b><span>Fleetwood Mac · Koito</span></div>
-        <div class="entry film"><em>film</em><b>Perfect Days</b><span>★★★★½ · Letterboxd</span></div>
-        <div class="entry book"><em>book</em><b>Stoner</b><span>read · May 2019 · Goodreads</span></div>
-        <div class="entry track"><em>track</em><b>Nobody</b><span>Mitski · Spotify</span></div>
-        <div aria-hidden="true" class="entry film"><em>film</em><b>Past Lives</b><span>★★★★★ · Letterboxd</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Weird Fishes/Arpeggi</b><span>Radiohead · ListenBrainz</span></div>
-        <div aria-hidden="true" class="entry book"><em>book</em><b>Piranesi</b><span>5 of 5 · Goodreads</span></div>
-        <div aria-hidden="true" class="entry anime"><em>anime</em><b>Frieren</b><span>9.5 of 10 · AniList</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Dreams</b><span>Fleetwood Mac · Koito</span></div>
-        <div aria-hidden="true" class="entry film"><em>film</em><b>Perfect Days</b><span>★★★★½ · Letterboxd</span></div>
-        <div aria-hidden="true" class="entry book"><em>book</em><b>Stoner</b><span>read · May 2019 · Goodreads</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Nobody</b><span>Mitski · Spotify</span></div>
-      </div>
-      <div class="row">
-        <div class="entry anime"><em>anime</em><b>Mushishi</b><span>episode 12 · AniList</span></div>
-        <div class="entry film"><em>film</em><b>Stalker</b><span>★★★★★ · Letterboxd</span></div>
-        <div class="entry track"><em>track</em><b>Alright</b><span>Kendrick Lamar · ListenBrainz</span></div>
-        <div class="entry book"><em>book</em><b>The Dispossessed</b><span>5 of 5 · Goodreads</span></div>
-        <div class="entry track"><em>track</em><b>Lazuli</b><span>Beach House · Koito</span></div>
-        <div class="entry film"><em>film</em><b>Fallen Leaves</b><span>★★★★ · Letterboxd</span></div>
-        <div class="entry anime"><em>anime</em><b>Dungeon Meshi</b><span>finished · AniList</span></div>
-        <div class="entry track"><em>track</em><b>Roygbiv</b><span>Boards of Canada · Spotify</span></div>
-        <div aria-hidden="true" class="entry anime"><em>anime</em><b>Mushishi</b><span>episode 12 · AniList</span></div>
-        <div aria-hidden="true" class="entry film"><em>film</em><b>Stalker</b><span>★★★★★ · Letterboxd</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Alright</b><span>Kendrick Lamar · ListenBrainz</span></div>
-        <div aria-hidden="true" class="entry book"><em>book</em><b>The Dispossessed</b><span>5 of 5 · Goodreads</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Lazuli</b><span>Beach House · Koito</span></div>
-        <div aria-hidden="true" class="entry film"><em>film</em><b>Fallen Leaves</b><span>★★★★ · Letterboxd</span></div>
-        <div aria-hidden="true" class="entry anime"><em>anime</em><b>Dungeon Meshi</b><span>finished · AniList</span></div>
-        <div aria-hidden="true" class="entry track"><em>track</em><b>Roygbiv</b><span>Boards of Canada · Spotify</span></div>
-      </div>
-    </section>
-
-    <section class="zero" aria-labelledby="zero-title">
+    <section class="what" id="what" aria-labelledby="what-title">
       <div class="wrap">
-        <div class="big" aria-hidden="true">0</div>
         <div>
-          <p class="eyebrow">Outbound requests on a fresh install</p>
-          <h2 id="zero-title">Nothing leaves until you say so.</h2>
-          <p>A new install talks to no one. Nothing is fetched until you enable a platform yourself, and Aggregato never enriches your data from third-party metadata sources: what you see is what your platforms said, unified and handed back to you.</p>
+          <h2 id="what-title">One log, kept honest</h2>
+          <dl>
+            <div><dt>Everything in one timeline</dt><dd>A film from Letterboxd and a song from ListenBrainz share the same log, the same search and the same statistics.</dd></div>
+            <div><dt>Ratings stay as you gave them</dt><dd>4.5 of 5 and 9.5 of 10 are stored with their own scales, never flattened into one invented number.</dd></div>
+            <div><dt>Dates stay as exact as they were</dt><dd>A book finished in “May 2019” stays in May 2019. No day is made up for it.</dd></div>
+            <div><dt>What you logged stays logged</dt><dd>A failed sync, an outage or a platform that shuts down does not remove what was already collected.</dd></div>
+          </dl>
+        </div>
+        <ul class="log" aria-label="Example of a log with entries from five platforms">
+          <li class="film"><span class="art"><svg class="icon" aria-hidden="true"><use href="#i-film" /></svg></span><div><b>Flow</b><small>Watched · Letterboxd</small></div><div class="end"><b><span class="star-mark" aria-hidden="true">★</span> 4.5/5</b><small>Today</small></div></li>
+          <li class="anime"><span class="art"><svg class="icon" aria-hidden="true"><use href="#i-anime" /></svg></span><div><b>Frieren: Beyond Journey’s End</b><small>Finished · AniList</small></div><div class="end"><b><span class="star-mark" aria-hidden="true">★</span> 9.5/10</b><small>Today</small></div></li>
+          <li class="track"><span class="art"><svg class="icon" aria-hidden="true"><use href="#i-track" /></svg></span><div><b>The Lovecats</b><small>Listened · ListenBrainz</small></div><div class="end"><small>Yesterday</small></div></li>
+          <li class="tv"><span class="art"><svg class="icon" aria-hidden="true"><use href="#i-tv" /></svg></span><div><b>Detectorists</b><small>Watched · Serializd</small></div><div class="end"><b><span class="star-mark" aria-hidden="true">★</span> 9/10</b><small>December 20</small></div></li>
+          <li class="book"><span class="art"><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg></span><div><b>I Am a Cat</b><small>Read · Hardcover</small></div><div class="end"><b><span class="star-mark" aria-hidden="true">★</span> 5/5</b><small>May 2019</small></div></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="quiet" aria-labelledby="quiet-title">
+      <div class="wrap">
+        <h2 id="quiet-title">It stays quiet until you call it</h2>
+        <div>
+          <p>A fresh install makes exactly zero outbound requests. Aggregato contacts a platform only after you set it up.</p>
+          <p>It never looks anything up in other catalogs either. What you see is what your platforms said, kept on a server of your own.</p>
         </div>
       </div>
     </section>
 
-    <section class="principles" id="what" aria-labelledby="what-title">
+    <section class="screens" id="screens" aria-labelledby="screens-title">
       <div class="wrap">
-        <p class="eyebrow">What it does</p>
-        <h2 id="what-title">Your history, kept honest.</h2>
-        <ol>
+        <div class="intro">
+          <h2 id="screens-title">Have a look around</h2>
+          <p>These show a made-up archive with drawn covers. The app has a light theme too, and follows your device unless you choose one.</p>
+        </div>
+        <ul>
           <li>
-            <h3>One log across every platform</h3>
-            <p>A film you rated on Letterboxd and an album you scrobbled sit in the same timeline, the same search and the same statistics. Search covers titles and your own reviews.</p>
-          </li>
-          <li>
-            <h3>Ratings stay what you gave</h3>
-            <p>4 of 5 stars and 8 of 10 are stored as each platform said them, with their scale — not flattened into one invented number.</p>
-          </li>
-          <li>
-            <h3>No fabricated precision</h3>
-            <p>An entry logged as “May 2019” stays a month, not a guessed day.</p>
+            <a class="frame" href="screenshots/library.webp"><img src="screenshots/library.webp" width="1920" height="1200" loading="lazy" alt="Library page: two rows of covers of songs, films, books, anime and manga, with a search field and menus for type and order." /></a>
+            <h3>Library</h3>
+            <p>Everything you have logged, as covers. Sort by what you logged last, by title, by release or by rating.</p>
           </li>
           <li>
-            <h3>Archive-first</h3>
-            <p>Retained raw payloads let normalization fixes be replayed without contacting a platform. Entries are stored locally; a provider change or outage does not remove data already collected.</p>
+            <a class="frame" href="screenshots/log.webp"><img src="screenshots/log.webp" width="1920" height="1200" loading="lazy" alt="Log page: entries grouped under Today and Yesterday, with their covers, creators, ratings, platforms and times." /></a>
+            <h3>Log</h3>
+            <p>Day by day, with search over titles and your own reviews. Filter by type, platform, activity or date.</p>
           </li>
           <li>
-            <h3>Local storage</h3>
-            <p>SQLite is the default database and lives in the data directory or Compose volume you configure. Settings can download an archive for an on-disk SQLite database; PostgreSQL deployments use PostgreSQL backup tools.</p>
+            <a class="frame" href="screenshots/stats.webp"><img src="screenshots/stats.webp" width="1920" height="1200" loading="lazy" alt="Stats page for 2026: 1,264 entries on 304 days, a calendar heatmap, and lists of the most logged works and creators." /></a>
+            <h3>Stats</h3>
+            <p>A year at a glance, with your most logged works and creators. Choose a day to open it in the log.</p>
           </li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="tour" id="tour" aria-labelledby="tour-title">
-      <div class="wrap">
-        <header>
-          <div>
-            <p class="eyebrow">A tour</p>
-            <h2 id="tour-title">Six screens, one archive.</h2>
-          </div>
-          <p>Screenshots from a demo archive of about two thousand made-up entries from three platforms, with drawn covers. Select any of them to see it full size.</p>
-        </header>
-        <ol class="stack">
-          <li class="card">
-            <div>
-              <span class="num">01 · HOME</span>
-              <h3>What you have been up to.</h3>
-              <p>What is playing now, your last seven days, and the covers of what you logged most recently. When a platform needs you, this page says which one.</p>
-              <ul><li>Now playing</li><li>Light and dark theme</li></ul>
-            </div>
-            <a class="frame" href="screenshots/dashboard.webp"><img src="screenshots/dashboard.webp" width="1920" height="1200" loading="lazy" alt="Home page: Hyperballad by Björk playing on ListenBrainz, a column for each of the last seven days, and two rows of covers of recently logged films, books and tracks." /></a>
+          <li>
+            <a class="frame" href="screenshots/work.webp"><img src="screenshots/work.webp" width="1920" height="1200" loading="lazy" alt="Work page for the book Piranesi: rated 5 of 5 on Goodreads and 4.5 of 5 on Hardcover, with a review and its author." /></a>
+            <h3>Works</h3>
+            <p>What each platform says about one work, side by side. Merge duplicates, and undo it if you were wrong.</p>
           </li>
-          <li class="card">
-            <div>
-              <span class="num">02 · LOG</span>
-              <h3>Everything you logged, in order.</h3>
-              <p>Filter by type, platform, activity or date range. Films, anime episodes and books share one timeline, grouped by day.</p>
-              <ul><li>Full-text search over titles and reviews</li><li>Stable, cursor-based paging</li></ul>
-            </div>
-            <a class="frame" href="screenshots/log.webp"><img src="screenshots/log.webp" width="1920" height="1200" loading="lazy" alt="Log page showing films only, grouped by day, each with its director, a rating out of five, and Letterboxd as its source." /></a>
+          <li>
+            <a class="frame" href="screenshots/providers.webp"><img src="screenshots/providers.webp" width="1920" height="1200" loading="lazy" alt="Providers page: seven connected platforms, all ready, with the time of their last and next sync." /></a>
+            <h3>Providers</h3>
+            <p>Connect a platform in one step. Your settings are tried first, and it is turned on only if they work.</p>
           </li>
-          <li class="card">
-            <div>
-              <span class="num">03 · STATS</span>
-              <h3>A year at a glance.</h3>
-              <p>An activity heatmap of every entry, plus your most logged works and creators — counted by what you logged, not by normalized scores.</p>
-              <ul><li>Per-year activity</li><li>Top works and creators</li></ul>
-            </div>
-            <a class="frame" href="screenshots/stats.webp"><img src="screenshots/stats.webp" width="1920" height="1200" loading="lazy" alt="Stats page for 2026: 1,941 entries, a calendar heatmap, and ranked lists of the most logged works and creators with bars scaled to the top count." /></a>
+          <li>
+            <a class="frame" href="screenshots/sync-history.webp"><img src="screenshots/sync-history.webp" width="1920" height="1200" loading="lazy" alt="Sync history: successful syncs of several platforms, and one of Letterboxd that failed with “Connection reset by peer” before its second attempt succeeded." /></a>
+            <h3>Sync history</h3>
+            <p>What each sync brought in, and why one failed. A record that could not be stored is kept to try again.</p>
           </li>
-          <li class="card">
-            <div>
-              <span class="num">04 · WORK</span>
-              <h3>Every opinion, on its own scale.</h3>
-              <p>A work shows each platform's rating as given, your reviews, every time you logged it, its credits, and the identifiers it came with.</p>
-              <ul><li>Merge duplicates, and undo it</li><li>Identifiers and sources you can audit</li></ul>
-            </div>
-            <a class="frame" href="screenshots/work.webp"><img src="screenshots/work.webp" width="1920" height="1200" loading="lazy" alt="Work page for Solaris (1972) by Andrei Tarkovsky: its cover, a rating out of five, and two Letterboxd entries with their dates and ratings." /></a>
-          </li>
-          <li class="card">
-            <div>
-              <span class="num">05 · PROVIDERS</span>
-              <h3>Connect, check, sync.</h3>
-              <p>Connecting a platform asks only for what it needs, tries it, and then starts the first sync. Secrets are never shown again, and settings pinned by your config file say so.</p>
-              <ul><li>Checks your credentials first</li><li>Sync now or full resync</li></ul>
-            </div>
-            <a class="frame" href="screenshots/providers.webp"><img src="screenshots/providers.webp" width="1920" height="1200" loading="lazy" alt="Providers page: Goodreads, Letterboxd and ListenBrainz connected and ready, with when each last synced, and seven more platforms with a Connect button." /></a>
-          </li>
-          <li class="card">
-            <div>
-              <span class="num">06 · SYNC HISTORY</span>
-              <h3>What ran, and what went wrong.</h3>
-              <p>Every sync of every provider, newest first, with what it wrote and why it failed — so a broken platform looks broken instead of looking empty.</p>
-              <ul><li>Filter by provider and result</li><li>Failed records kept, to try again</li></ul>
-            </div>
-            <a class="frame" href="screenshots/sync-history.webp"><img src="screenshots/sync-history.webp" width="1920" height="1200" loading="lazy" alt="Sync history for Letterboxd: successful syncs, and one that failed with “Connection reset by peer” before its retry succeeded." /></a>
-          </li>
-        </ol>
+        </ul>
       </div>
     </section>
 
     <section class="platforms" id="platforms" aria-labelledby="platforms-title">
       <div class="wrap">
         <div class="intro">
-          <div>
-            <p class="eyebrow">Bundled platforms</p>
-            <h2 id="platforms-title">Where it reads from.</h2>
-          </div>
-          <p>Provider operations run in short-lived child processes without a database engine, with a timeout. This limits the effect of ordinary crashes and hangs; provider code is not sandboxed, so review drop-ins before enabling them.</p>
+          <h2 id="platforms-title">Ten platforms, one bowl</h2>
+          <p>Connect the ones you use. Each one syncs on its own schedule.</p>
         </div>
-        <ul class="plist">
-          <li><strong>Koito</strong><span class="what">Listens</span><span class="need">Server URL and API key</span><span class="when">every 5 min</span></li>
-          <li><strong>ListenBrainz</strong><span class="what">Listens — or any compatible server, such as Maloja</span><span class="need">Username and user token</span><span class="when">every 15 min</span></li>
-          <li><strong>AniList</strong><span class="what">Anime and manga, with ratings</span><span class="need">Username, plus an OAuth token for private lists</span><span class="when">hourly</span></li>
-          <li><strong>Letterboxd</strong><span class="what">Films and series, with ratings and reviews</span><span class="need">Username or public RSS URL</span><span class="when">every 6 h</span></li>
-          <li><strong>Goodreads</strong><span class="what">Books, with ratings and reviews from its rolling feed</span><span class="need">Public profile or RSS URL</span><span class="when">daily</span></li>
-          <li><strong>Spotify</strong><span class="what">Recently played tracks</span><span class="need">App client ID and secret, plus a refresh token</span><span class="when">every 15 min</span></li>
+        <ul class="kinds">
+          <li class="track">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-track" /></svg>Music</h3>
+            <ul>
+              <li><b>Koito</b><div>Listens, and what is playing now<small>Needs your server’s URL and an API key</small></div><span class="when">every 5 minutes</span></li>
+              <li><b>ListenBrainz</b><div>Listens, and what is playing now. Also reads compatible servers such as Maloja<small>Needs your username and user token</small></div><span class="when">every 15 minutes</span></li>
+              <li><b>Spotify</b><div>Recently played tracks<small>Needs a client ID, its secret and a refresh token</small></div><span class="when">every 15 minutes</span></li>
+              <li><b>YouTube Music</b><div>Recent history by day. Repeat plays on one day can merge into one<small>Needs your browser’s cookie. Unofficial route, so it can break</small></div><span class="when">every 15 minutes</span></li>
+            </ul>
+          </li>
+          <li class="film">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-film" /></svg>Film and TV</h3>
+            <ul>
+              <li><b>Letterboxd</b><div>Films and series, with ratings and reviews<small>Needs your username or public RSS address</small></div><span class="when">every 6 hours</span></li>
+              <li><b>Serializd</b><div>TV diary, with ratings and reviews<small>Needs your username and a token from your browser. Unofficial route, so it can break</small></div><span class="when">every 6 hours</span></li>
+            </ul>
+          </li>
+          <li class="anime">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-anime" /></svg>Anime and manga</h3>
+            <ul>
+              <li><b>AniList</b><div>Anime and manga, with ratings<small>Needs your username, and a token if your lists are private</small></div><span class="when">every hour</span></li>
+            </ul>
+          </li>
+          <li class="book">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg>Books</h3>
+            <ul>
+              <li><b>Hardcover</b><div>Books, read dates, progress, ratings and reviews<small>Needs an API token</small></div><span class="when">every 6 hours</span></li>
+              <li><b>Goodreads</b><div>The books, ratings and reviews in your public feed<small>Needs your public profile or RSS address</small></div><span class="when">every day</span></li>
+            </ul>
+          </li>
+          <li class="game">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-game" /></svg>Games</h3>
+            <ul>
+              <li><b>Backloggd</b><div>Your 20 latest reviews, with ratings but no play dates<small>Needs your username</small></div><span class="when">every 6 hours</span></li>
+            </ul>
+          </li>
         </ul>
-        <p class="more">Anything else is a plugin away — see <a href="https://github.com/minipps/aggregato/blob/main/docs/writing-a-provider.md">writing a provider</a>. No CAPTCHA or anti-bot circumvention, ever: a blocked platform is marked degraded and left alone.</p>
+        <div class="notes">
+          <p><b>Missing one?</b> Every platform is a plugin. <a href="https://github.com/minipps/aggregato/blob/main/docs/writing-a-provider.md">Write your own</a> with three methods.</p>
+          <p><b>Kept apart.</b> Each sync runs in its own short-lived process without access to the database. That contains crashes, but it is no sandbox: read a plugin’s code before you enable it.</p>
+          <p><b>Good manners.</b> Aggregato never works around a CAPTCHA or a bot check. A platform that blocks it is marked as failing.</p>
+        </div>
       </div>
     </section>
 
     <section class="setup" id="setup" aria-labelledby="setup-title">
-      <div class="wrap cols">
-        <div class="aside">
-          <p class="eyebrow">Set it up</p>
-          <h2 id="setup-title">Running in three commands.</h2>
-          <p>One named volume. No database server or message broker is needed for the default SQLite setup. Images are published for amd64 and arm64.</p>
-          <ul class="needs" aria-label="Requirements">
-            <li>Docker</li>
-            <li>≈ 5 minutes</li>
-          </ul>
+      <div class="wrap">
+        <div class="intro">
+          <h2 id="setup-title">Bring it home</h2>
+          <p>You need Docker with Compose, or Podman with systemd. The images run on amd64 and arm64, and there is no database server to look after.</p>
         </div>
+
+        <fieldset class="how">
+          <legend class="hidden">Run it with</legend>
+          <input class="hidden" type="radio" name="how" id="docker" checked /><label for="docker">Docker</label>
+          <input class="hidden" type="radio" name="how" id="podman" /><label for="podman">Rootless Podman</label>
+        </fieldset>
 
         <ol class="steps">
           <li>
-            <h3>Start it</h3>
-            <p>Clone the repository, generate a token and bring the stack up. Keep the token — it is your login.</p>
-            <div class="term">
-              <div class="bar"><i></i><i></i><i></i><span>shell</span></div>
-              <button class="copy" type="button" data-copy="git clone https://github.com/minipps/aggregato &amp;&amp; cd aggregato
-export AGGREGATO_TOKEN=$(openssl rand -hex 32)
-docker compose -f docker/compose.yml up -d">Copy</button>
-              <pre><code><span class="p">$ </span>git clone https://github.com/minipps/aggregato <span class="k">&amp;&amp;</span> cd aggregato
-<span class="p">$ </span><span class="k">export</span> <span class="v">AGGREGATO_TOKEN</span>=<span class="s">$(openssl rand -hex 32)</span>   <span class="c"># keep this</span>
-<span class="p">$ </span>docker compose -f docker/compose.yml up -d</code></pre>
+            <svg class="paw" viewBox="0 0 64 60" aria-hidden="true"><use href="#paw" /><text x="32" y="50">1</text></svg>
+            <div>
+              <h3>Start it</h3>
+              <div class="docker">
+                <p>This creates a token, which is your login, and starts Aggregato.</p>
+                <div class="code">
+                  <pre tabindex="0" aria-label="Commands for Docker"><code>git clone https://github.com/minipps/aggregato &amp;&amp; cd aggregato
+(umask 077; echo "AGGREGATO_TOKEN=$(openssl rand -hex 32)" &gt; docker/.env)
+docker compose -f docker/compose.yml up -d</code></pre>
+                  <button class="copy" type="button">Copy</button>
+                </div>
+                <p>If port 8000 is taken, add <code>AGGREGATO_FRONTEND_PORT</code> with another one to <code>docker/.env</code>.</p>
+              </div>
+              <div class="podman">
+                <p>This installs Aggregato as services of your own user. Nothing runs as root on your machine.</p>
+                <div class="code">
+                  <pre tabindex="0" aria-label="Commands for Podman"><code>git clone https://github.com/minipps/aggregato &amp;&amp; cd aggregato
+mkdir -p ~/.config/containers/systemd
+cp podman/* ~/.config/containers/systemd/
+(umask 077; echo "AGGREGATO_TOKEN=$(openssl rand -hex 32)" &gt; ~/.config/aggregato.env)
+systemctl --user daemon-reload
+systemctl --user start aggregato-frontend
+loginctl enable-linger   <i># start at boot, and keep running after you log out</i></code></pre>
+                  <button class="copy" type="button">Copy</button>
+                </div>
+                <p>To change the port, see <a href="https://github.com/minipps/aggregato/blob/main/docs/operations.md#rootless-podman">the Podman guide</a>.</p>
+              </div>
             </div>
-            <p>Set <code>AGGREGATO_FRONTEND_PORT</code> if port 8000 is already taken, and <code>AGGREGATO_VERSION</code> to pin a release.</p>
           </li>
           <li>
-            <h3>Sign in</h3>
-            <p>Open <a href="http://localhost:8000">localhost:8000</a> and paste the token. The frontend container serves the app and proxies <code>/api</code> to the backend, which runs both the API and the scheduler.</p>
-          </li>
-          <li>
-            <h3>Connect a platform</h3>
-            <p>On the <b>Providers</b> screen:</p>
-            <ol>
-              <li>Pick a platform, press <b>Configure provider</b>, fill in the form and <b>Save configuration</b>.</li>
-              <li>Press <b>Check provider</b> to test the saved credentials.</li>
-              <li>Press <b>Enable</b>, then <b>Sync now</b> for the first pass.</li>
-              <li>The scheduler polls at the platform's own interval from here on.</li>
-            </ol>
-            <p>Your log fills in as syncs land: <b>Log</b> is the timeline, <b>Statistics</b> the summaries, <b>Sync history</b> what ran, and <b>Settings</b> holds retention and storage details.</p>
-          </li>
-          <li>
-            <h3>Or keep it all in a file</h3>
-            <p>Provider settings can also live in YAML. Point <code>AGGREGATO_CONFIG</code> at it; <code>${VAR}</code> references resolve at read time and are never written back or returned by the API.</p>
-            <div class="term">
-              <div class="bar"><i></i><i></i><i></i><span>aggregato.yml</span></div>
-              <button class="copy" type="button" data-copy="providers:
-  listenbrainz:
-    username: your-name
-    token: ${LISTENBRAINZ_TOKEN}
-  letterboxd:
-    username: your-name
-  goodreads:
-    profile_url: https://www.goodreads.com/user/show/your-id">Copy</button>
-              <pre><code><span class="k">providers:</span>
-  <span class="k">listenbrainz:</span>
-    <span class="v">username:</span> your-name
-    <span class="v">token:</span> <span class="s">${LISTENBRAINZ_TOKEN}</span>
-  <span class="k">letterboxd:</span>
-    <span class="v">username:</span> your-name
-  <span class="k">goodreads:</span>
-    <span class="v">profile_url:</span> https://www.goodreads.com/user/show/your-id</code></pre>
+            <svg class="paw" viewBox="0 0 64 60" aria-hidden="true"><use href="#paw" /><text x="32" y="50">2</text></svg>
+            <div>
+              <h3>Sign in</h3>
+              <p>Open <a href="http://localhost:8000">localhost:8000</a> and paste the token. It is in <code class="docker">docker/.env</code><code class="podman">~/.config/aggregato.env</code>, after the equals sign.</p>
             </div>
-            <p>A broken block disables that one platform, never the rest. Want to let others browse? Set <code>AGGREGATO_READONLY_TOKEN</code> — the server refuses its writes, not just the buttons.</p>
+          </li>
+          <li>
+            <svg class="paw" viewBox="0 0 64 60" aria-hidden="true"><use href="#paw" /><text x="32" y="50">3</text></svg>
+            <div>
+              <h3>Connect a platform</h3>
+              <p>Under <b>Manage</b>, open <b>Providers</b> and press <b>Connect</b>. The form asks only for what that platform needs, and Aggregato tries it before turning anything on. If it works, the first sync starts by itself, and so do all later ones.</p>
+            </div>
           </li>
         </ol>
-      </div>
-      <div class="wrap">
-        <p class="note"><b>With SQLite, the database and local files live in <code>/data</code></b> on the <code>aggregato-data</code> volume and survive restarts and upgrades. <code>docker compose down --volumes</code> deletes the volume. PostgreSQL stores the database separately; use PostgreSQL backup tools and preserve the image cache. See the <a href="https://github.com/minipps/aggregato/blob/main/docs/operations.md">operations guide</a>.</p>
+
+        <div class="later">
+          <div>
+            <h3>Keep it safe</h3>
+            <p>Your archive is one SQLite database in the <code>aggregato-data</code> volume, and <b>Download backup</b> in Settings packs it into one file. PostgreSQL works too, with its own backup tools.</p>
+          </div>
+          <div>
+            <h3>Keep it fresh</h3>
+            <p class="docker">Run <code>git pull</code>, then <code>docker compose -f docker/compose.yml pull</code>, then the last command of step 1 again. The database is updated when the new version starts.</p>
+            <p class="podman">Run <code>git pull</code>, copy the units again, reload with <code>systemctl --user daemon-reload</code>, and restart <code>aggregato</code> and <code>aggregato-frontend</code>. The database is updated when the new version starts.</p>
+          </div>
+          <div>
+            <h3>Keep settings in a file</h3>
+            <p>Platforms can be set up in YAML instead, with secrets read from the environment. <a href="https://github.com/minipps/aggregato#configuring-platforms-in-a-file-instead">See an example</a>.</p>
+          </div>
+          <div>
+            <h3>Let others look</h3>
+            <p>Set <code>AGGREGATO_READONLY_TOKEN</code> to hand out a second token. It can browse, but the server refuses any change it tries to make.</p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="wrap">
-      <div class="mark" aria-hidden="true">aggregato</div>
-      <nav aria-label="Project links">
+      <svg class="cat" viewBox="0 0 222 124" aria-hidden="true">
+        <g class="breath"><path d="M20 108C8 58 58 22 112 24C166 26 202 58 204 96C205 112 196 119 184 119H34C26 119 22 115 20 108Z" /></g>
+        <path d="M24 86C23 77 25 70 28 65L30 44Q31 38 36 41L48 52C55 50 63 50 70 52L82 41Q87 38 88 44L90 65C93 70 95 77 94 86C93 102 78 109 59 109C40 109 25 102 24 86Z" />
+        <path class="ear" stroke-width="4" d="M36 50L37 58M82 50L81 58" />
+        <path class="line" d="M37 85q6 6 12 0M69 85q6 6 12 0" /><path class="line" stroke-width="2.2" d="M54 92q2.5 4 5 0q2.5 4 5 0" />
+        <g class="blush"><ellipse cx="34" cy="94" rx="5" ry="3" /><ellipse cx="84" cy="94" rx="5" ry="3" /></g>
+        <path d="M204 96C205 112 196 119 184 119H113A7.5 7.5 0 0 1 113 104H160C176 104 184 98 186 84" />
+      </svg>
+      <p><b>aggregate + gato</b><br />Gato is Spanish for cat. Aggregato is free software under the <a href="https://github.com/minipps/aggregato/blob/main/LICENSE">AGPLv3</a>.</p>
+      <nav aria-label="Project">
         <ul>
-          <li><a href="https://github.com/minipps/aggregato">Source on GitHub</a></li>
-          <li><a href="https://github.com/minipps/aggregato/releases">Releases</a></li>
+          <li><a href="https://github.com/minipps/aggregato">Source</a></li>
           <li><a href="https://github.com/minipps/aggregato/blob/main/docs/operations.md">Operations guide</a></li>
+          <li><a href="https://github.com/minipps/aggregato/releases">Releases</a></li>
           <li><a href="https://github.com/minipps/aggregato/blob/main/docs/writing-a-provider.md">Writing a provider</a></li>
+          <li><a href="https://github.com/minipps/aggregato/blob/main/CHANGELOG.md">Changelog</a></li>
           <li><a href="https://github.com/minipps/aggregato/blob/main/CONTRIBUTING.md">Contributing</a></li>
         </ul>
       </nav>
@@ -672,7 +547,7 @@ docker compose -f docker/compose.yml up -d">Copy</button>
     for (const button of document.querySelectorAll('.copy')) {
       button.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(button.dataset.copy)
+          await navigator.clipboard.writeText(button.parentElement.querySelector('code').textContent)
           button.textContent = 'Copied'
         } catch {
           button.textContent = 'Select and copy'

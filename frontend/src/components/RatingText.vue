@@ -17,7 +17,7 @@ defineProps<{ rating: Rating }>()
 <style scoped>
 .rating {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.3em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -27,6 +27,7 @@ defineProps<{ rating: Rating }>()
 .rating .icon {
   width: 0.95em;
   height: 0.95em;
+  align-self: center;
   color: var(--rating);
 }
 
