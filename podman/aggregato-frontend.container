@@ -6,7 +6,7 @@ After=aggregato.service
 
 [Container]
 ContainerName=aggregato-frontend
-Image=ghcr.io/minipps/aggregato-frontend:1.3.0
+Image=ghcr.io/minipps/aggregato-frontend:1.3.1
 Network=aggregato.network
 # Loopback only: put a TLS reverse proxy in front of it to reach it from elsewhere.
 PublishPort=127.0.0.1:8000:80

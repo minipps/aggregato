@@ -244,7 +244,7 @@ reusing the token from the Compose stack, but copy the archive before the first 
 docker compose -f docker/compose.yml stop
 podman volume create aggregato-data
 docker run --rm -v docker_aggregato-data:/data:ro --entrypoint tar \
-  ghcr.io/minipps/aggregato:1.3.0 -C /data -cf - . | podman volume import aggregato-data -
+  ghcr.io/minipps/aggregato:1.3.1 -C /data -cf - . | podman volume import aggregato-data -
 systemctl --user start aggregato-frontend
 ```
 
