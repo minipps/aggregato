@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [1.3.1](https://github.com/minipps/aggregato/releases/tag/v1.3.1) — 2026-12-27 UTC
 
 - Add [rootless Podman units](docs/operations.md#rootless-podman) that run the release images as
   systemd user services, with dropped capabilities and a read-only root filesystem.
