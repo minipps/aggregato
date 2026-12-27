@@ -31,14 +31,21 @@ a platform or explicitly request a credential check or import.
 
 | Platform | What it collects | What you need | How it syncs |
 |---|---|---|---|
-| **Koito** | listens (tracks) | server URL + API key | its own API, every 5 minutes |
-| **ListenBrainz** | listens (tracks) | username + user token | its API, every 15 minutes. Also works against a compatible server such as Maloja via `base_url` |
-| **AniList** | anime + manga, with ratings | username, plus an OAuth token for private lists | its API, hourly |
-| **Letterboxd** | films + series, with ratings and reviews | your username or public RSS URL | public feed, every 6 hours |
-| **Serializd** | TV diary entries, with ratings and reviews | username + your browser's `tvproject_credentials` token ([setup](docs/provider-acquisition-roadmap.md#serializd)) | authenticated web routes, every 6 hours |
-| **Spotify** | recently played (tracks) | app client ID + secret, plus a refresh token with `user-read-recently-played` ([setup](docs/provider-acquisition-roadmap.md#spotify)) | its Web API, every 15 minutes |
-| **Hardcover** | books, read dates, progress, ratings, and reviews | an API token from Settings → Hardcover API ([setup](docs/provider-acquisition-roadmap.md#hardcover)) | its GraphQL API, every 6 hours |
-| **Goodreads** | books, ratings, and reviews in its rolling feed | public profile/RSS URL | [public RSS feed](docs/goodreads.md), daily |
+| **Music** | | | |
+| Koito | listens (tracks), and what is playing now | server URL + API key | its own API, every 5 minutes |
+| ListenBrainz | listens (tracks), and what is playing now | username + user token | its API, every 15 minutes. Also works against a compatible server such as Maloja via `base_url` |
+| Spotify | recently played (tracks) | app client ID + secret, plus a refresh token with `user-read-recently-played` ([setup](docs/provider-acquisition-roadmap.md#spotify)) | its Web API, every 15 minutes |
+| YouTube Music | recent history by day (tracks); repeat plays on one day can merge into one | your browser's `Cookie` header ([setup](docs/provider-acquisition-roadmap.md#youtube-music)) | unofficial authenticated web route, every 15 minutes |
+| **Film and TV** | | | |
+| Letterboxd | films + series, with ratings and reviews | your username or public RSS URL | public feed, every 6 hours |
+| Serializd | TV diary entries, with ratings and reviews | username + your browser's `tvproject_credentials` token ([setup](docs/provider-acquisition-roadmap.md#serializd)) | unofficial authenticated web routes, every 6 hours |
+| **Anime and manga** | | | |
+| AniList | anime + manga, with ratings | username, plus an OAuth token for private lists | its API, hourly |
+| **Books** | | | |
+| Hardcover | books, read dates, progress, ratings, and reviews | an API token from Settings → Hardcover API ([setup](docs/provider-acquisition-roadmap.md#hardcover)) | its GraphQL API, every 6 hours |
+| Goodreads | books, ratings, and reviews in its rolling feed | public profile/RSS URL | [public RSS feed](docs/goodreads.md), daily |
+| **Games** | | | |
+| Backloggd | your 20 latest reviews, with ratings but no play dates | username | [public RSS feed](docs/provider-acquisition-roadmap.md#backloggd), every 6 hours |
 
 Anything else is a plugin away: see [docs/writing-a-provider.md](docs/writing-a-provider.md).
 
@@ -48,7 +55,7 @@ Docker and Docker Compose are all you need.
 
 ```bash
 git clone https://github.com/minipps/aggregato && cd aggregato
-export AGGREGATO_TOKEN=$(openssl rand -hex 32)   # keep this — it is your login
+(umask 077; echo "AGGREGATO_TOKEN=$(openssl rand -hex 32)" > docker/.env)   # the token is your login
 docker compose -f docker/compose.yml up -d
 ```
 
@@ -57,6 +64,7 @@ with `AGGREGATO_VERSION=1.3.0`, or set `AGGREGATO_VERSION` to a newer release wh
 upgrade, run:
 
 ```bash
+git pull
 docker compose -f docker/compose.yml pull
 docker compose -f docker/compose.yml up -d
 ```
@@ -73,12 +81,12 @@ To run the same images without a root daemon, use the
 
 Then, on the **Providers** screen:
 
-1. Pick a platform, press **Configure provider**, fill the form in and **Save configuration**. The
-   form is generated from what that platform actually needs, and every field says what it is for.
-   Saved credentials are never shown again.
-2. Press **Check provider** to check the saved credentials. This does not start a history sync.
-3. Press **Enable**, then **Sync now** for the first pass. After that the scheduler polls on its own
-   at the platform's own interval, and you can leave it alone.
+1. Press **Connect** on a platform and fill the form in. It is generated from what that platform
+   actually needs, and every field says what it is for. Saved credentials are never shown again.
+2. Aggregato saves the settings and tries them. If they work, it turns the platform on and starts the
+   first sync.
+3. After that the scheduler polls on its own at the platform's own interval, and you can leave it
+   alone. **Sync now** starts a run by hand.
 
 Generic providers may expose **Import personal export** when their local export is a distinct,
 host-supported acquisition surface. The upload stays local and is processed by the sync worker;
@@ -115,7 +123,8 @@ providers:
 
 A `${VAR}` reference is resolved when it is read and never written back to disk; the API never
 returns a secret's value. Settings that come from the file are **file-pinned** — the UI shows them but
-will not edit them, because the file is the source of truth for those.
+will not edit them, because the file is the source of truth for those. Press **Connect** once to turn
+such a platform on.
 
 A platform whose block is broken (a bad shape, an unset `${VAR}`) is marked `misconfigured` and
 disabled on its own. Startup is unaffected and so is every other platform. The one fatal
@@ -140,7 +149,7 @@ it survives restarts and image upgrades. `docker compose down --volumes` deletes
 PostgreSQL is also supported through `AGGREGATO_DATABASE_URL`; its database lives outside that
 volume.
 
-For on-disk SQLite, **Settings → Download archive** creates a portable ZIP. It is unavailable for
+For on-disk SQLite, **Settings → Download backup** creates a portable ZIP. It is unavailable for
 PostgreSQL, which uses database-native backup tools. The ZIP contains personal history and retained
 provider data, so keep it private. See the [operations guide](docs/operations.md#portable-archive-and-restore)
 for its contents and restore steps.

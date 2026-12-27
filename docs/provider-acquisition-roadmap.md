@@ -43,9 +43,7 @@ tokens during the API beta; an expired or reset token surfaces as an `auth` fail
 ```yaml
 providers:
   hardcover:
-    enabled: true
-    settings:
-      token: ${HARDCOVER_TOKEN}
+    token: ${HARDCOVER_TOKEN}
 ```
 
 Each run reads `me { id }` and then the account's whole `user_books` library in `id` order, 100 rows
@@ -82,9 +80,7 @@ this public feed, and Backloggd does not document an RSS request limit.
 ```yaml
 providers:
   backloggd:
-    enabled: true
-    settings:
-      username: your_backloggd_username
+    username: your_backloggd_username
 ```
 
 The RSS 2.0 items expose a review GUID, title, optional review link, feed `pubDate`, review text,
@@ -258,11 +254,9 @@ labels resolve correctly; it defaults to UTC.
 ```yaml
 providers:
   youtube_music:
-    enabled: true
-    settings:
-      cookie: ${YTMUSIC_COOKIE}
-      auth_user: "0"
-      timezone: Europe/Madrid
+    cookie: ${YTMUSIC_COOKIE}
+    auth_user: "0"
+    timezone: Europe/Madrid
 ```
 
 The provider polls one rolling history snapshot every 15 minutes, a project-chosen cadence rather
