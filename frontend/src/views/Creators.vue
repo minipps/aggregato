@@ -93,7 +93,7 @@ const filtered = computed(() => active.value > 0 || filters.q !== '')
   column-gap: var(--space-3);
   align-items: center;
   padding: var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   color: var(--text);
   text-decoration: none;
 }
@@ -111,6 +111,7 @@ const filtered = computed(() => active.value > 0 || filters.q !== '')
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
+  font-family: var(--font-round);
   font-size: var(--size-lg);
   font-weight: 700;
   text-transform: uppercase;

@@ -82,12 +82,12 @@ useOutside(header, close)
   <header ref="header" class="site-header" @keydown.esc="dismiss">
     <nav aria-label="Main">
       <RouterLink class="brand" :to="{ name: 'home' }">
-        <!-- The mark is the layout itself: four tiles of a grid, one of them wide. -->
-        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <rect x="1" y="1" width="11" height="7" rx="2" />
-          <rect x="14" y="1" width="5" height="7" rx="2" opacity="0.55" />
-          <rect x="1" y="10" width="5" height="9" rx="2" opacity="0.55" />
-          <rect x="8" y="10" width="11" height="9" rx="2" />
+        <!-- Four tiles of a grid, like the layout itself, shaped into a cat: aggregate + gato. -->
+        <svg viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 2.2 6.3 5.8H10V9.8H2Z" />
+          <path d="M18 2.2 13.7 5.8V9.8H18Z" opacity="0.55" />
+          <path d="M2 13.5H5.3V18A3.3 3.3 0 0 1 2 14.7Z" opacity="0.55" />
+          <path d="M9 13.5H18V14A4 4 0 0 1 14 18H9Z" />
         </svg>
         Aggregato
       </RouterLink>
@@ -152,9 +152,8 @@ useOutside(header, close)
   position: sticky;
   top: 0;
   z-index: 2;
-  background: color-mix(in srgb, var(--inset) 92%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
 }
 
 nav {
@@ -162,7 +161,7 @@ nav {
   align-items: center;
   gap: var(--space-3) var(--space-6);
   width: min(100% - 2 * var(--space-4), 82rem);
-  min-height: 3.5rem;
+  min-height: 4rem;
   margin: 0 auto;
 }
 
@@ -176,14 +175,15 @@ nav > p {
   gap: var(--space-2);
   padding: var(--space-2) 0;
   color: var(--text);
+  font-family: var(--font-round);
+  font-size: var(--size-lg);
   font-weight: 700;
-  letter-spacing: -0.02em;
   text-decoration: none;
 }
 
 .brand svg {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   color: var(--accent);
 }
 
@@ -209,8 +209,8 @@ nav > p {
   align-items: center;
   gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
+  padding: 0 0.9rem;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-muted);
   font-size: var(--size-sm);
@@ -261,8 +261,8 @@ nav > p {
   flex-direction: column;
   min-width: 14rem;
   padding: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -304,11 +304,12 @@ nav > p {
     position: absolute;
     inset: 100% 0 auto;
     display: none;
-    max-height: calc(100dvh - 3.5rem);
+    max-height: calc(100dvh - 4rem);
     padding: var(--space-3) var(--space-4) var(--space-6);
     overflow-y: auto;
-    border-bottom: 1px solid var(--border-strong);
-    background: var(--inset);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    background: var(--bg);
+    box-shadow: var(--shadow);
   }
 
   .menu--open {

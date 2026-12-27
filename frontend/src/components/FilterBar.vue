@@ -66,7 +66,7 @@ function searchSoon(): void {
 .bar__search .icon {
   position: absolute;
   top: 50%;
-  left: var(--space-3);
+  left: var(--space-4);
   color: var(--text-muted);
   transform: translateY(-50%);
   pointer-events: none;
@@ -74,7 +74,7 @@ function searchSoon(): void {
 
 .bar__search input {
   width: 100%;
-  padding-left: 2.6rem;
+  padding-left: 2.85rem;
 }
 
 .bar__toggle {

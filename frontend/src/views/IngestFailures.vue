@@ -97,10 +97,6 @@ async function retry(id: number): Promise<void> {
   color: var(--text);
 }
 
-.failure h2 .muted {
-  font-weight: 400;
-}
-
 .failure p {
   margin: 0;
   overflow-wrap: anywhere;

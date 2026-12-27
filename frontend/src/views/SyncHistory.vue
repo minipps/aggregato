@@ -177,13 +177,9 @@ function diagnosticsOf(run: SyncRun): SyncRunDiagnostics | undefined {
 .run h2 {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1) var(--space-2);
   color: var(--text);
-}
-
-.run h2 .muted {
-  font-weight: 400;
 }
 
 .run p {

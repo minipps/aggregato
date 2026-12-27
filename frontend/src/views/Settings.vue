@@ -67,7 +67,7 @@ function save(settings: ArchiveSettings): Promise<void> {
       <h2 aria-hidden="true">Appearance</h2>
       <div class="settings__choices">
         <label v-for="choice in THEMES" :key="choice.value">
-          <input v-model="theme" type="radio" name="theme" :value="choice.value"> {{ choice.label }}
+          <input v-model="theme" class="visually-hidden" type="radio" name="theme" :value="choice.value"> {{ choice.label }}
         </label>
       </div>
       <p class="muted">For this browser only.</p>
@@ -157,8 +157,39 @@ function save(settings: ArchiveSettings): Promise<void> {
 
 .settings__choices {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
+  align-self: start;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--inset);
+}
+
+.settings__choices label {
+  position: relative;
+  min-height: 2.25rem;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings__choices label:hover {
+  color: var(--text);
+}
+
+/* The outline shows where the device's own colours replace the fill. */
+.settings__choices label:has(:checked) {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.settings__choices label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 form fieldset {
@@ -169,7 +200,9 @@ form fieldset {
 form legend {
   margin-bottom: var(--space-3);
   color: var(--text-label);
-  font-size: var(--size-md);
+  font-family: var(--font-round);
+  font-size: var(--size-lg);
+  font-weight: 700;
 }
 
 .settings__days {

@@ -13,6 +13,7 @@ import { login, toProblem } from '@/api/client'
 import { loadSession } from '@/api/session'
 import type { Problem } from '@/api/types'
 import ErrorState from '@/components/ErrorState.vue'
+import SleepingCat from '@/components/SleepingCat.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,6 +42,7 @@ async function submit(): Promise<void> {
 
 <template>
   <form class="card login" @submit.prevent="submit">
+    <SleepingCat class="login__cat" />
     <h1>Sign in</h1>
     <div class="field">
       <label for="api-token">API token</label>
@@ -67,8 +69,29 @@ async function submit(): Promise<void> {
 
 <style scoped>
 .login {
+  position: relative;
   width: min(100%, 26rem);
-  margin: 10vh auto 0;
+  margin: max(10rem, 22vh) auto 0;
+}
+
+/* A moon behind the card. */
+.login::before {
+  content: '';
+  position: absolute;
+  right: -3rem;
+  bottom: calc(100% - 7rem);
+  z-index: -1;
+  width: 15rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--moon);
+}
+
+/* Lies on the edge of the card: its ground is a little above the bottom of the drawing. */
+.login__cat {
+  position: absolute;
+  right: var(--space-6);
+  bottom: calc(100% - 0.25rem);
 }
 
 .login h1 {

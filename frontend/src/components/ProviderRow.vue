@@ -103,7 +103,7 @@ const settingsFirst = computed(() =>
 h3 {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
   margin: 0;
   font-size: var(--size-lg);

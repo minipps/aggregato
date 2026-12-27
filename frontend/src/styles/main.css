@@ -5,6 +5,8 @@
   color-scheme: light dark;
 
   --font-sans: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Headings and large numbers. Only its bold weight is loaded. */
+  --font-round: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', ui-rounded, var(--font-sans);
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Seven sizes: notes and badges, supporting text, body, headings of a card, a dialog and a page,
@@ -13,8 +15,8 @@
   --size-sm: 0.875rem;
   --size-md: 1rem;
   --size-lg: 1.125rem;
-  --size-xl: 1.25rem;
-  --size-2xl: 1.75rem;
+  --size-xl: 1.375rem;
+  --size-2xl: 2rem;
   --size-3xl: 2.75rem;
 
   --space-1: 0.25rem;
@@ -25,23 +27,23 @@
   --space-8: 2rem;
 
   /* Shared grid gap keeps page gutters aligned. */
-  --gap: 1.25rem;
-  --radius-sm: 0.5rem;
-  --radius: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.25rem;
+  --gap: 1.5rem;
+  --radius-sm: 0.6rem;
+  --radius: 0.9rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
   --radius-pill: 999px;
   --measure: 68ch;
 
   /* Catppuccin Latte and Mocha. Latte's own accents are too pale to read as text, so the light
      ones are darker shades of them. */
   --bg: light-dark(#eff1f5, #11111b);
-  --surface: light-dark(#fff, #1e1e2e);
+  --surface: light-dark(#fff, #181825);
   --surface-raised: light-dark(#e6e9ef, #313244);
   --surface-hover: light-dark(#dce0e8, #45475a);
-  /* Fields, notes and code: a step below the card they are on. */
-  --inset: light-dark(#f7f8fa, #181825);
-  --border: light-dark(#dce0e8, #2d2d40);
+  /* Fields and code, told apart from the card or page they are on. */
+  --inset: light-dark(#f5f6fa, #1e1e2e);
+  --border: light-dark(#e2e5ec, #2a2a3c);
   --border-strong: light-dark(#bcc0cc, #45475a);
   --text: light-dark(#40435a, #cdd6f4);
   --text-label: light-dark(#4c4f69, #bac2de);
@@ -55,6 +57,10 @@
   --danger: light-dark(#b80d32, #f38ba8);
   --focus: light-dark(#1755d4, #b4befe);
   --veil: light-dark(rgb(64 67 90 / 45%), rgb(17 17 27 / 70%));
+  /* The cat: its outline, and its ears and cheeks. */
+  --cat: light-dark(#5468d8, #b4befe);
+  --cat-pink: light-dark(#ea76cb, #f5c2e7);
+  --moon: light-dark(#e2e5f1, #1e1e2e);
   --shadow: 0 1rem 2.5rem light-dark(rgb(64 67 90 / 22%), rgb(0 0 0 / 35%));
 
   /* One colour for each media type, for its icon and for missing artwork. */
@@ -134,24 +140,35 @@ main > section {
 h1,
 h2,
 h3 {
-  line-height: 1.2;
+  font-family: var(--font-round);
+  font-weight: 700;
+  line-height: 1.25;
   margin: 0 0 var(--space-3);
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
+/* What stands beside a name in its heading is not part of the name. */
+:is(h1, h2, h3) :is(.muted, .badge, .rating) {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+}
+
+:is(h1, h2, h3) .muted {
+  font-size: var(--size-md);
+  font-weight: 400;
+}
+
 h1 {
   font-size: var(--size-2xl);
-  font-weight: 700;
-  letter-spacing: -0.025em;
 }
 
 h2 {
-  font-size: var(--size-lg);
+  font-size: var(--size-xl);
 }
 
 h3 {
-  font-size: var(--size-sm);
+  font-size: var(--size-md);
 }
 
 p {
@@ -211,7 +228,6 @@ a:hover {
   gap: var(--space-3);
   min-width: 0;
   padding: var(--space-6);
-  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
 }
@@ -229,18 +245,16 @@ a:hover {
 .card h2 {
   margin: 0;
   color: var(--text-label);
-  font-size: var(--size-md);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
+  font-size: var(--size-lg);
 }
 
 .metric {
   margin: 0;
+  font-family: var(--font-round);
   font-size: var(--size-3xl);
   font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
 }
 
 /* ---------- Controls ---------- */
@@ -251,10 +265,10 @@ select,
 textarea {
   font: inherit;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--inset);
   color: var(--text);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   transition:
     background var(--fast) ease-out,
     border-color var(--fast) ease-out,
@@ -267,6 +281,22 @@ textarea {
 input:not([type='checkbox'], [type='radio'], [type='file']),
 select {
   min-height: 2.75rem;
+}
+
+/* The browser's own arrow would touch the round end, so this draws one further in. */
+select {
+  appearance: none;
+  padding-right: 2.4rem;
+  background-image: conic-gradient(from -45deg at 50% 100%, var(--text-muted) 90deg, transparent 0);
+  background-position: right 1rem center;
+  background-repeat: no-repeat;
+  background-size: 0.72rem 0.36rem;
+  text-overflow: ellipsis;
+}
+
+/* Several lines do not fit between the round ends of a pill. */
+textarea {
+  border-radius: var(--radius);
 }
 
 input::placeholder,
@@ -290,6 +320,7 @@ textarea:focus-visible {
 
 input[type='checkbox'],
 input[type='radio'] {
+  flex: none;
   width: 1rem;
   height: 1rem;
   margin: 0;
@@ -302,9 +333,9 @@ input[type='file'] {
 
 input[type='file']::file-selector-button {
   margin-right: var(--space-3);
-  padding: 0.35rem var(--space-3);
+  padding: 0.35rem var(--space-4);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
@@ -313,8 +344,8 @@ input[type='file']::file-selector-button {
 }
 
 button {
-  min-height: 2.25rem;
-  padding: 0.4rem 0.9rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 1.15rem;
   cursor: pointer;
   font-size: var(--size-sm);
   font-weight: 600;
@@ -540,7 +571,7 @@ tbody tr:last-child td {
 
 .badge {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.35rem;
   padding: 0.1rem 0.55rem;
   border-radius: var(--radius-pill);
@@ -557,6 +588,7 @@ tbody tr:last-child td {
   content: '';
   width: 0.4rem;
   height: 0.4rem;
+  align-self: center;
   border-radius: 50%;
   background: currentColor;
 }
@@ -581,12 +613,11 @@ tbody tr:last-child td {
   color: var(--danger);
 }
 
-/* Inset notes use a tint and a hairline of the same hue, without elevation. */
+/* A note is a flat tint of its hue. */
 .note {
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--inset);
+  background: var(--accent-soft);
 }
 
 .note p {
@@ -598,20 +629,17 @@ tbody tr:last-child td {
 }
 
 .note--warn {
-  border-color: color-mix(in srgb, var(--warn) 25%, transparent);
-  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  background: color-mix(in srgb, var(--warn) 11%, var(--surface));
   color: var(--warn);
 }
 
 .note--danger {
-  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
-  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 11%, var(--surface));
   color: var(--danger);
 }
 
 .note--ok {
-  border-color: color-mix(in srgb, var(--ok) 25%, transparent);
-  background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+  background: color-mix(in srgb, var(--ok) 11%, var(--surface));
   color: var(--ok);
 }
 
@@ -640,7 +668,6 @@ pre {
   overflow-x: auto;
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--inset);
   font-family: var(--font-mono);
@@ -654,7 +681,7 @@ pre {
   left: var(--space-2);
   z-index: 3;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   transform: translateY(-200%);
 }
@@ -684,6 +711,8 @@ pre {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* Shortened alone, a repeating animation would flicker. */
+    animation-iteration-count: 1 !important;
   }
 
   /* Press is motion too: drop it rather than merely shortening it. */

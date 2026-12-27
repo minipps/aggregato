@@ -42,7 +42,7 @@ function choose(event: Event): void {
 
 .more__button {
   display: grid;
-  padding: var(--space-2);
+  padding: 0.6rem;
 }
 
 .more__button .icon {
@@ -57,9 +57,9 @@ function choose(event: Event): void {
   display: grid;
   width: max-content;
   max-width: calc(100vw - 2 * var(--space-6));
-  padding: var(--space-1);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -67,6 +67,7 @@ function choose(event: Event): void {
 .more__list > :slotted(*) {
   display: grid;
   padding: var(--space-2) var(--space-3);
+  border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--text);

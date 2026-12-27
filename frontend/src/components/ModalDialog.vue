@@ -41,7 +41,7 @@ onBeforeUnmount(() => dialog.value?.close())
   max-height: calc(100dvh - 2 * var(--space-4));
   padding: 0;
   overflow-y: auto;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--text);
@@ -78,7 +78,7 @@ onBeforeUnmount(() => dialog.value?.close())
 
 .modal__close {
   display: grid;
-  padding: var(--space-2);
+  padding: 0.6rem;
   border-color: transparent;
   background: none;
   color: var(--text-muted);
