@@ -1,0 +1,37 @@
+# The API and scheduler, as a rootless Podman service. See "Podman" in docs/operations.md.
+# Podman's systemd generator turns this file into aggregato.service.
+[Unit]
+Description=Aggregato API and scheduler
+
+[Container]
+# The frontend proxies /api to this name.
+ContainerName=aggregato
+Image=ghcr.io/minipps/aggregato:1.3.0
+Network=aggregato.network
+Volume=aggregato-data.volume:/data
+# AGGREGATO_TOKEN and any optional settings from .env.example. For a user service %E is ~/.config.
+EnvironmentFile=%E/aggregato.env
+# These describe the container, so they win over the same names in the file above.
+Environment=AGGREGATO_DATA=/data AGGREGATO_HOST=0.0.0.0 AGGREGATO_PORT=8000
+# Only the frontend container can reach the API, and Podman gives it a private address.
+Environment=AGGREGATO_FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8
+# The process needs no privileges and writes only to /data and the temporary filesystems.
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+# An array, because Podman 5.4 and older lose the quotes of a one-line command.
+HealthCmd=["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3).close()"]
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=20s
+# The service counts as started once it is healthy, so the frontend waits for it.
+Notify=healthy
+
+[Service]
+Restart=always
+# The first start pulls the image, and an upgrade may migrate the database.
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

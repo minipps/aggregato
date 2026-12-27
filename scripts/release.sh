@@ -82,6 +82,8 @@ if {project, frontend, locked} != {tag}:
 expected_examples = {
     pathlib.Path("README.md"): f"AGGREGATO_VERSION={tag}",
     pathlib.Path("docker/compose.yml"): f"AGGREGATO_VERSION={tag}",
+    pathlib.Path("podman/aggregato.container"): f"/aggregato:{tag}\n",
+    pathlib.Path("podman/aggregato-frontend.container"): f"/aggregato-frontend:{tag}\n",
 }
 missing = [
     str(path) for path, marker in expected_examples.items() if marker not in path.read_text()
@@ -139,7 +141,7 @@ rollback() {
             if ! git reset --hard "$base_commit"; then
                 echo "release: could not restore the pre-release commit" >&2
             fi
-        elif ! git checkout -- README.md docker/compose.yml pyproject.toml \
+        elif ! git checkout -- README.md docker/compose.yml podman docs/operations.md pyproject.toml \
             frontend/package.json frontend/package-lock.json uv.lock; then
             echo "release: could not restore the version files" >&2
         fi
@@ -230,6 +232,19 @@ updates = {
             f"${{AGGREGATO_VERSION:-{new}}}",
             2,
         ),
+    ),
+    pathlib.Path("podman/aggregato.container"): (
+        ("Podman backend image", rf"/aggregato:{semver}\n", f"/aggregato:{new}\n"),
+    ),
+    pathlib.Path("podman/aggregato-frontend.container"): (
+        (
+            "Podman frontend image",
+            rf"/aggregato-frontend:{semver}\n",
+            f"/aggregato-frontend:{new}\n",
+        ),
+    ),
+    pathlib.Path("docs/operations.md"): (
+        ("operations image example", rf"/aggregato:{semver} ", f"/aggregato:{new} "),
     ),
 }
 

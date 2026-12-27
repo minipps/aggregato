@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -106,3 +107,38 @@ def test_compose_always_runs_a_frontend_and_dev_selects_hot_reload_target() -> N
     assert dev_frontend["build"]["target"] == "development"
     assert dev_frontend["command"][-1] == "80"
     assert "../frontend:/app" in dev_frontend["volumes"]
+
+
+def _quadlet(name: str) -> dict[str, list[str]]:
+    """The settings of a Podman unit. Quadlet allows a key more than once; configparser does not."""
+    settings: dict[str, list[str]] = {}
+    text = (Path(__file__).parents[2] / "podman" / name).read_text(encoding="utf-8")
+    for line in text.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and not line.startswith("#"):
+            settings.setdefault(key, []).append(value)
+    return settings
+
+
+def test_podman_units_run_what_compose_runs() -> None:
+    root = Path(__file__).parents[2]
+    compose = yaml.safe_load((root / "docker" / "compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    backend = _quadlet("aggregato.container")
+    frontend = _quadlet("aggregato-frontend.container")
+
+    for unit, service in ((backend, "aggregato"), (frontend, "frontend")):
+        image, _, tag = services[service]["image"].partition(":")
+        assert unit["Image"] == [f"{image}:{tag.removeprefix('${AGGREGATO_VERSION:-').rstrip('}')}"]
+    trusted = services["aggregato"]["environment"]["AGGREGATO_FORWARDED_ALLOW_IPS"]
+    trusted = trusted.removeprefix("${AGGREGATO_FORWARDED_ALLOW_IPS:-").removesuffix("}")
+    assert f"AGGREGATO_FORWARDED_ALLOW_IPS={trusted}" in backend["Environment"]
+    # The frontend's Nginx proxies to this name.
+    assert backend["ContainerName"] == ["aggregato"]
+    # Podman 5.4 splits a one-line command without its quotes, so the check must be an array.
+    assert json.loads(backend["HealthCmd"][0]) == services["aggregato"]["healthcheck"]["test"][1:]
+
+
+def test_podman_units_publish_only_the_frontend_and_only_on_loopback() -> None:
+    assert "PublishPort" not in _quadlet("aggregato.container")
+    assert _quadlet("aggregato-frontend.container")["PublishPort"] == ["127.0.0.1:8000:80"]

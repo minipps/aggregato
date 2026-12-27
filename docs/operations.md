@@ -191,3 +191,62 @@ Only one scheduler worker may own a database at a time. SQLite uses a sidecar fi
 PostgreSQL uses a session advisory lock. On shutdown, the worker stops admitting syncs, allows active
 syncs up to three seconds to finish, then cancels and reaps remaining children while stopping the
 now-playing monitor. It disposes the database engine after that shutdown work completes.
+
+## Rootless Podman
+
+`podman/` holds [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) units
+that run the release images as systemd user services. No daemon runs as root, and the root account
+inside a container is an ordinary user on the host. The units also drop the capabilities the
+containers do not need and mount their root filesystems read-only. They are tested with Podman 5.4 and
+6.2.
+
+As the user that will run Aggregato, from a checkout or an unpacked release:
+
+```bash
+mkdir -p ~/.config/containers/systemd
+cp podman/* ~/.config/containers/systemd/
+(umask 077; echo "AGGREGATO_TOKEN=$(openssl rand -hex 32)" > ~/.config/aggregato.env)
+systemctl --user daemon-reload
+systemctl --user start aggregato-frontend
+loginctl enable-linger   # start at boot, and keep running after you log out
+```
+
+Open <http://localhost:8000> and sign in with the token in `~/.config/aggregato.env`. Other settings
+from `.env.example` go in that file too, except `AGGREGATO_DATA`, `AGGREGATO_HOST`,
+`AGGREGATO_PORT`, and `AGGREGATO_FORWARDED_ALLOW_IPS`, which the unit sets. Restart
+`aggregato.service` after changing it.
+
+The web UI listens on loopback only. To change the port, or anything else, add a drop-in instead of
+editing the unit, so that an upgrade can replace it. For example, in
+`~/.config/containers/systemd/aggregato-frontend.container.d/port.conf`:
+
+```ini
+[Container]
+# The empty line clears the default.
+PublishPort=
+PublishPort=127.0.0.1:5173:80
+```
+
+To upgrade, copy the units from the new release over the old ones, then run
+`systemctl --user daemon-reload` and `systemctl --user restart aggregato aggregato-frontend`. Read
+the logs with `journalctl --user -u aggregato`.
+
+The archive is in the `aggregato-data` volume of that user. `podman volume rm aggregato-data` deletes
+it.
+
+### Moving from Docker Compose
+
+Stop the Compose stack first, so that nothing writes to the database during the copy, and leave its
+volume in place until the new service works. Create the units and `~/.config/aggregato.env` as above,
+reusing the token from the Compose stack, but copy the archive before the first start:
+
+```bash
+docker compose -f docker/compose.yml stop
+podman volume create aggregato-data
+docker run --rm -v docker_aggregato-data:/data:ro --entrypoint tar \
+  ghcr.io/minipps/aggregato:1.3.0 -C /data -cf - . | podman volume import aggregato-data -
+systemctl --user start aggregato-frontend
+```
+
+Compose names the volume after its project, which is `docker` unless you set another one; check with
+`docker volume ls`.

@@ -68,6 +68,8 @@ jobs:
           expected_examples = {
               pathlib.Path("README.md"): f"AGGREGATO_VERSION={tag}",
               pathlib.Path("docker/compose.yml"): f"AGGREGATO_VERSION={tag}",
+              pathlib.Path("podman/aggregato.container"): f"/aggregato:{tag}\n",
+              pathlib.Path("podman/aggregato-frontend.container"): f"/aggregato-frontend:{tag}\n",
           }
           missing = [
               str(path) for path, marker in expected_examples.items() if marker not in path.read_text()

@@ -1,0 +1,3 @@
+# The private network the two containers share. Container names resolve on it.
+[Network]
+NetworkName=aggregato
