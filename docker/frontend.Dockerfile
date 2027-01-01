@@ -6,7 +6,7 @@
 # The built SPA is static JS and CSS, identical for every platform, so this stage runs natively on
 # the builder instead of under QEMU for each target. Node under arm64 emulation has crashed with an
 # illegal instruction; only the nginx stage below is per-platform, and it only copies files.
-FROM --platform=$BUILDPLATFORM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend-build
+FROM --platform=$BUILDPLATFORM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS frontend-build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm install --global npm@12.2.0 --silent && npm --loglevel=error ci
